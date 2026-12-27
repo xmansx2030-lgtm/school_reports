@@ -10,6 +10,7 @@ from django.core.cache import cache
 from django.core.exceptions import FieldDoesNotExist
 from django.http import HttpRequest
 from django.utils import timezone
+from django.utils.functional import SimpleLazyObject
 from django.apps import apps
 from django.db.models import Count, Q
 from django.urls import NoReverseMatch, reverse
@@ -1631,3 +1632,16 @@ def payment_gateways(request: HttpRequest) -> Dict[str, Any]:
 
 
 __all__.append("payment_gateways")
+
+
+# -----------------------------
+# إيقاف التسجيل والشراء
+# -----------------------------
+def sales_policy(request: HttpRequest) -> Dict[str, Any]:
+    """حالة البيع للقوالب، ولا تُقرأ من القاعدة إلا إذا سأل عنها القالب."""
+    from .sales_policy import sales_state_for_display
+
+    return {"SALES": SimpleLazyObject(sales_state_for_display)}
+
+
+__all__.append("sales_policy")

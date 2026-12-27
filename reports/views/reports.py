@@ -52,6 +52,7 @@ from ..voice_report import (
     voice_report_daily_remaining,
 )
 from ..gender_labels import school_gender_labels, school_gender_template_context
+from ..direct_download import private_download_response
 from ..generated_exports import async_exports_enabled, enqueue_generated_export
 from ..models import GeneratedExportJob, SchoolMembership, SchoolSubscription
 
@@ -1329,18 +1330,21 @@ def school_archive_download(request: HttpRequest, pk: int) -> HttpResponse:
     if not archive.is_downloadable:
         messages.error(request, "هذه النسخة غير مكتملة ولا يوجد ملف صالح لتنزيله.")
         return redirect(f"{reverse('reports:school_archive')}?year={archive.academic_year}")
+    safe_year = re.sub(r"[^0-9A-Za-z\-]+", "-", archive.academic_year).strip("-") or "year"
+    try:
+        response = private_download_response(
+            archive.archive_file,
+            filename=f"archive-{active_school.code}-{safe_year}-v{archive.version}.zip",
+        )
+    except FileNotFoundError:
+        logger.error("School archive file is missing archive_id=%s", archive.pk)
+        messages.error(request, "ملف هذه النسخة غير موجود في التخزين. تواصل مع الدعم.")
+        return redirect(f"{reverse('reports:school_archive')}?year={archive.academic_year}")
     SchoolYearArchiveDownload.objects.create(
         archive=archive,
         downloaded_by=request.user,
     )
-    archive.archive_file.open("rb")
-    safe_year = re.sub(r"[^0-9A-Za-z\-]+", "-", archive.academic_year).strip("-") or "year"
-    return FileResponse(
-        archive.archive_file,
-        as_attachment=True,
-        filename=f"archive-{active_school.code}-{safe_year}-v{archive.version}.zip",
-        content_type="application/zip",
-    )
+    return response
 
 
 @login_required(login_url="reports:login")

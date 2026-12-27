@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import uuid
+
 from .base import *
 from .schools import School
 
@@ -692,6 +694,9 @@ class SchoolYearArchiveDownload(models.Model):
 
 
 def generated_export_upload_to(instance, filename: str) -> str:
+    if instance.school is None:
+        # نسخة المساحة الشخصية لا مدرسة لها، ولا يحمل مسارها اسم صاحبها.
+        return f"personal/exports/{instance.requested_by_id or 0}/{uuid.uuid4().hex}.zip"
     return school_file_path(instance.school, "exports", filename, fallback="export.bin")
 
 
@@ -707,6 +712,8 @@ class GeneratedExportJob(models.Model):
         SCHOOL_ZIP = "school_zip", "تصدير المدرسة ZIP"
         YEAR_ZIP = "year_zip", "تصدير السنة ZIP"
         ARCHIVE_SNAPSHOT = "archive_snapshot", "نسخة أرشيف محفوظة"
+        TEACHER_ZIP = "teacher_zip", "ملفات المعلم في المدرسة ZIP"
+        PERSONAL_YEAR_ZIP = "personal_year_zip", "سنة من المساحة الشخصية ZIP"
 
     class Status(models.TextChoices):
         QUEUED = "queued", "في قائمة الانتظار"
@@ -718,6 +725,8 @@ class GeneratedExportJob(models.Model):
     school = models.ForeignKey(
         School,
         on_delete=models.CASCADE,
+        null=True,
+        blank=True,
         related_name="generated_export_jobs",
     )
     requested_by = models.ForeignKey(
@@ -735,6 +744,15 @@ class GeneratedExportJob(models.Model):
         db_index=True,
     )
     parameters = models.JSONField(default=dict, blank=True)
+    # نسخة واحدة قد تُجهَّز على أجزاء: لكل جزء مهمته وملفه، ويجمعها ``batch``.
+    batch = models.UUIDField(null=True, blank=True, db_index=True, editable=False)
+    part_number = models.PositiveSmallIntegerField(default=1)
+    part_title = models.CharField(max_length=150, blank=True, default="")
+    # أجزاء الدفعات تنتظر دورها. الفراغ يعني أنها لم تُرسل إلى العامل بعد.
+    dispatched_at = models.DateTimeField(null=True, blank=True)
+    issue_count = models.PositiveIntegerField(default=0)
+    # وقت طلب الملف أول مرة. لا نعرف من الخادم هل اكتمل حفظه على الجهاز.
+    downloaded_at = models.DateTimeField(null=True, blank=True)
     artifact_file = models.FileField(
         upload_to=generated_export_upload_to,
         max_length=500,

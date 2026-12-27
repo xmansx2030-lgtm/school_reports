@@ -43,6 +43,7 @@ from ..models import (
 )
 from ..model_parts.schools import normalize_sa_mobile_identity, normalize_school_name_identity
 from ..pricing import FREE_TRIAL_DAYS
+from ..sales_policy import sales_closed_response, signups_closed
 
 
 # ── Trial policy and resource settings ────────────────────────
@@ -273,6 +274,8 @@ def register_school(request):
     """Self-service school registration with automatic trial subscription."""
     if request.user.is_authenticated:
         return redirect("reports:home")
+    if signups_closed():
+        return sales_closed_response(request)
 
     capture_marketing_attribution(request)
 

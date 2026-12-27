@@ -43,6 +43,7 @@ Silent until 80% — a banner that is always on is a banner nobody reads.
     {% endif %}
 
     <div class="storage-alert__actions">
+      {% if not SALES.purchases_closed %}
       <a class="storage-alert__cta" href="{% url 'reports:my_subscription' %}#storageService">
         <i class="fa-solid fa-circle-up" aria-hidden="true"></i>
         <span>
@@ -50,6 +51,7 @@ Silent until 80% — a banner that is always on is a banner nobody reads.
           <small>زيادة فورية تُفعَّل بعد الدفع</small>
         </span>
       </a>
+      {% endif %}
 
       {% if storage_overview.reclaimable_years %}
         <a class="storage-alert__cta storage-alert__cta--ghost" href="{% url 'reports:school_archive' %}">

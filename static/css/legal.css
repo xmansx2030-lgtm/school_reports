@@ -20,7 +20,7 @@
 }
 
 .legal-hero__eyebrow { margin: 0 0 8px; color: #ecd49e; font-weight: 800; }
-.legal-hero h1 { margin: 0; font-size: clamp(1.8rem, 5vw, 2.8rem); }
+body.page .legal-hero h1 { margin: 0; color: #fff; font-size: clamp(1.8rem, 5vw, 2.8rem); }
 .legal-hero p { max-width: 760px; margin: 14px 0 0; color: rgba(255,255,255,.82); line-height: 1.9; }
 .legal-updated { display: inline-flex; margin-top: 18px; padding: 6px 11px; border: 1px solid rgba(255,255,255,.18); border-radius: 999px; font-size: .75rem; }
 

@@ -20,6 +20,7 @@ from ..models import (
     SchoolMembership,
     SchoolSubscription,
 )
+from ..sales_policy import OWNER_EXCEPTION_WARNING, sales_state, signups_closed
 from ._helpers import _get_active_school
 from .onboarding import (
     TRIAL_ARCHIVE_STORAGE_GB,
@@ -127,6 +128,11 @@ def school_addition_requests(request):
     if not _is_school_manager(request.user):
         messages.error(request, "هذه الخدمة متاحة لمدير المدرسة فقط.")
         return redirect("reports:home")
+
+    state = sales_state()
+    if request.method == "POST" and state.signups_closed:
+        messages.error(request, state.message)
+        return redirect("reports:school_addition_requests")
 
     if request.method == "POST":
         form = SchoolAdditionRequestForm(request.POST, requested_by=request.user)
@@ -249,4 +255,6 @@ def platform_school_addition_request_review(request, pk: int):
         return redirect("reports:platform_school_addition_requests")
 
     messages.success(request, "تم اعتماد الطلب وإنشاء المدرسة وربطها بحساب المدير.")
+    if signups_closed():
+        messages.warning(request, OWNER_EXCEPTION_WARNING)
     return redirect("reports:platform_school_addition_requests")

@@ -1,0 +1,9 @@
+{% if SALES.signups_closed %}
+<div class="twq-alert twq-alert--warning u-mb-4" role="note">
+  <i class="fa-solid fa-store-slash" aria-hidden="true"></i>
+  <div>
+    <strong>{% if SALES.purchases_closed %}التسجيل والتجديد متوقفان{% else %}التسجيل الجديد متوقف{% endif %}</strong>
+    <p>{{ owner_notice|default:"أي اشتراك تضيفه أو تجدده من هنا استثناء إداري، وقد يؤخر تاريخ إغلاق المنصة." }} <a href="{% url 'reports:platform_settings' %}#salesStopBox">إعدادات الإيقاف</a></p>
+  </div>
+</div>
+{% endif %}

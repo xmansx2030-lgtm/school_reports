@@ -609,8 +609,8 @@
               <td data-label="الإجراءات">
                 <div class="gsubs-actions">
                   <a class="gsubs-link gsubs-link--solid" href="{% url 'reports:my_subscription' %}?school={{ row.school.pk }}">
-                    <i class="fa-solid fa-cart-plus" aria-hidden="true"></i>
-                    {% if row.order <= 3 %}جدّد نيابةً{% else %}ادفع نيابةً{% endif %}
+                    <i class="fa-solid {% if SALES.purchases_closed %}fa-credit-card{% else %}fa-cart-plus{% endif %}" aria-hidden="true"></i>
+                    {% if SALES.purchases_closed %}عرض الاشتراك{% elif row.order <= 3 %}جدّد نيابةً{% else %}ادفع نيابةً{% endif %}
                   </a>
                   <a class="gsubs-link" href="{% url 'reports:group_school_detail' row.school.pk %}">
                     <i class="fa-solid fa-eye" aria-hidden="true"></i> ملف المدرسة

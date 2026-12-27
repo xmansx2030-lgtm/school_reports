@@ -82,6 +82,14 @@ from .billing_core import (
     _create_unified_payment,
     _manager_payment_membership,
 )
+from ..sales_policy import OWNER_EXCEPTION_WARNING, closing_outlook, purchases_closed
+
+
+def _sales_switches(settings_obj) -> dict[str, bool]:
+    return {
+        "signups_closed": bool(settings_obj.signups_closed),
+        "purchases_closed": bool(settings_obj.purchases_closed),
+    }
 
 
 # ── مسارٌ يُكتب فيه وقت التشغيل، فلا يجوز أن يكون ثابتاً في الكود ───────────
@@ -197,6 +205,7 @@ def platform_settings(request: HttpRequest) -> HttpResponse:
     """إعدادات المنصة العامة وتسعير الأرشفة."""
     settings_obj = PlatformSettings.get_solo()
     _ensure_default_archive_storage_option(settings_obj)
+    sales_before = _sales_switches(settings_obj)
     form = PlatformSettingsForm(request.POST or None, instance=settings_obj)
     StorageOptionFormSet = forms.modelformset_factory(
         ArchiveStorageOption,
@@ -232,6 +241,7 @@ def platform_settings(request: HttpRequest) -> HttpResponse:
                         "form": form,
                         "settings_obj": settings_obj,
                         "storage_options_formset": storage_options_formset,
+                        "closing_outlook": closing_outlook(),
                     },
                 )
 
@@ -239,6 +249,20 @@ def platform_settings(request: HttpRequest) -> HttpResponse:
             saved.updated_by = request.user
             saved.save()
             storage_options_formset.save()
+            sales_after = _sales_switches(saved)
+            if sales_after != sales_before:
+                AuditLog.objects.create(
+                    teacher=request.user,
+                    actor_name=request.user.name,
+                    actor_role="مالك المنصة",
+                    action=AuditLog.Action.UPDATE,
+                    model_name="PlatformSettings",
+                    object_id=saved.pk,
+                    object_repr="إيقاف التسجيل والشراء",
+                    changes={"before": sales_before, "after": sales_after},
+                    ip_address=request.META.get("REMOTE_ADDR"),
+                    user_agent=request.META.get("HTTP_USER_AGENT", "")[:500],
+                )
             # حالةُ صيانةٍ لا تُبطَل تُبقي المنصة معروضةً كما كانت — تغييرُ
             # مالك المنصة لا يظهر، فيظنّه لم يُحفظ.
             with soft_fail("platform.invalidate_maintenance_state"):
@@ -274,6 +298,7 @@ def platform_settings(request: HttpRequest) -> HttpResponse:
             "platform_storage_used_bytes": platform_storage_used_bytes,
             "schools_count": schools_count,
             "storage_ladder": storage_ladder,
+            "closing_outlook": closing_outlook(),
         },
     )
 
@@ -1999,6 +2024,8 @@ def platform_subscription_form(request: HttpRequest, pk: Optional[int] = None) -
                             request,
                             f"تم تفعيل/تجديد اشتراك مدرسة {subscription_obj.school.name} حتى {subscription_obj.end_date:%Y-%m-%d}.",
                         )
+                        if purchases_closed():
+                            messages.warning(request, OWNER_EXCEPTION_WARNING)
                         return redirect("reports:platform_subscriptions_list")
                     else:
                         messages.error(request, "يرجى تصحيح الأخطاء أدناه.")
@@ -2036,6 +2063,8 @@ def platform_subscription_form(request: HttpRequest, pk: Optional[int] = None) -
                 messages.success(request, "تم حفظ الاشتراك وتسجيل عملية الدفع بنجاح.")
             else:
                 messages.success(request, "تم حفظ الاشتراك بنجاح.")
+            if purchases_closed():
+                messages.warning(request, OWNER_EXCEPTION_WARNING)
             return redirect("reports:platform_subscriptions_list")
         else:
             messages.error(request, "يرجى تصحيح الأخطاء أدناه.")
@@ -2090,6 +2119,8 @@ def platform_subscription_renew(request: HttpRequest, pk: int) -> HttpResponse:
         )
     else:
         messages.success(request, f"تم تجديد اشتراك مدرسة {subscription.school.name} حتى {subscription.end_date:%Y-%m-%d}.")
+    if purchases_closed():
+        messages.warning(request, OWNER_EXCEPTION_WARNING)
 
     next_url = _safe_next_url(request.POST.get("next") or request.GET.get("next"))
     return redirect(next_url or "reports:platform_subscriptions_list")

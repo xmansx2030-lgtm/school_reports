@@ -154,7 +154,27 @@ def school_original_file_fields(school):
     saved annual ZIPs, legacy report images and files in the report trash.
     Each path carries model + record + field identity to avoid name collisions.
     """
-    for model_name, queryset in school_record_querysets(school):
+    yield from _original_file_fields(school_record_querysets(school))
+
+
+def school_part_original_file_fields(school, part):
+    """ملفات أصلية تتبع سجلات جزء بعينه ولا يخرجها مسار العرض السنوي.
+
+    التوقيعات قد تبلغ الآلاف، وتركها كلها للجزء الأخير يتجاوز مهلته وحده.
+    """
+    registry = dict(school_record_querysets(school))
+    scoped = (
+        ("NotificationRecipient", "notifications", "notification_id"),
+        ("SchoolYearArchive", "archives", "pk"),
+    )
+    yield from _original_file_fields(
+        (name, part.select(registry[name], family, lookup=lookup))
+        for name, family, lookup in scoped
+    )
+
+
+def _original_file_fields(querysets):
+    for model_name, queryset in querysets:
         fields = [field for field in queryset.model._meta.concrete_fields if isinstance(field, models.FileField)]
         if not fields:
             continue

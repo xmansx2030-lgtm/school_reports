@@ -44,7 +44,9 @@
             {% endif %}
           {% endif %}
 
-          {% if user.is_authenticated and is_manager %}
+          {% if SALES.purchases_closed %}
+            التجديد غير متاح، ويمكنك تنزيل نسخة من {% if is_manager %}بيانات المدرسة{% else %}بياناتك{% endif %}.
+          {% elif user.is_authenticated and is_manager %}
             يمكنك تجديد الاشتراك لاستعادة الوصول.
           {% else %}
             لا يمكن استخدام المنصة حتى يتم تجديد الاشتراك.
@@ -73,7 +75,9 @@
           {% endif %}
         </div>
 
-        {% if user.is_authenticated and not is_manager %}
+        {% if SALES.purchases_closed %}
+          <div class="se-hint">{{ SALES.message|linebreaksbr }}</div>
+        {% elif user.is_authenticated and not is_manager %}
           <div class="se-hint">
             تواصل مع <b>{{ SCHOOL_MANAGER_LABEL|default:"مدير المدرسة" }}</b> لتجديد الاشتراك.
           </div>
@@ -83,7 +87,12 @@
 
     <div class="royal-form-actions se-actions">
       {% if user.is_authenticated %}
-        {% if is_manager %}
+        {% if SALES.purchases_closed %}
+          <a href="{% if is_manager %}{% url 'reports:school_data_export' %}{% else %}{% url 'reports:my_data' %}{% endif %}" class="btn btn-primary">
+            <i class="fa-solid fa-download" aria-hidden="true"></i>
+            {% if is_manager %}تنزيل بيانات المدرسة{% else %}تنزيل نسخة بياناتي{% endif %}
+          </a>
+        {% elif is_manager %}
           <a href="{% url 'reports:my_subscription' %}" class="btn btn-primary">
             <i class="fa-solid fa-rotate" aria-hidden="true"></i>
             تجديد الاشتراك

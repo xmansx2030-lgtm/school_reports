@@ -16,6 +16,8 @@
     <aside class="twq-page-header__aside conversion-next-step"><span>الخطوة الأنسب الآن</span><strong>{{ row.priority_label }}</strong><p>{{ row.recommended_action }}</p></aside>
   </header>
 
+  {% if SALES.purchases_closed %}{% include "reports/partials/sales_owner_notice.html" with owner_notice="إنشاء عروض الاشتراك وإرسالها متوقفان." %}{% endif %}
+
   <section class="conversion-score-grid" aria-label="درجات الفرصة">
     <article class="twq-card conversion-score-card"><header><div><span>الاستفادة الفعلية</span><strong>{{ row.utilization_score }}<small>/100</small></strong></div><i class="fa-solid fa-chart-line" aria-hidden="true"></i></header><progress max="100" value="{{ row.utilization_score }}">{{ row.utilization_score }}%</progress><p>مقياس ثابت مبني على الإعداد، تنوع الخدمات، الأعمال المكتملة، حداثة النشاط وتبني الفريق.</p></article>
     <article class="twq-card conversion-score-card"><header><div><span>نية الشراء</span><strong>{{ row.intent_score }}<small>/100</small></strong></div><i class="fa-solid fa-bullseye" aria-hidden="true"></i></header><progress max="100" value="{{ row.intent_score }}">{{ row.intent_score }}%</progress><p>{% if row.intent_factors %}{{ row.intent_factors|join:' · ' }}{% else %}لا توجد إشارة تجارية قوية بعد؛ ركز على التفعيل وتحقيق القيمة أولًا.{% endif %}</p></article>

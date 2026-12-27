@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}إيقاف الاشتراكات | منصة توثيق{% endblock %}
+{% block robots %}index,follow,max-snippet:-1{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/legal.css' %}?v=20261227.1">{% endblock %}
+
+{% block content %}
+<div class="legal-page" data-sales-closed>
+  <header class="legal-hero">
+    <p class="legal-hero__eyebrow">إعلان من منصة توثيق</p>
+    <h1>{% if SALES.purchases_closed %}توقفت الاشتراكات الجديدة والتجديد{% else %}التسجيل الجديد متوقف{% endif %}</h1>
+    <p>{{ sales_message|linebreaksbr }}</p>
+    <div class="u-flex u-gap-2 u-wrap u-mt-4">
+      {% if request.user.is_authenticated %}
+        <a class="twq-btn twq-btn--secondary" href="{% url 'reports:home' %}">الصفحة الرئيسية</a>
+      {% else %}
+        <a class="twq-btn twq-btn--secondary" href="{% url 'reports:login' %}">دخول المشتركين</a>
+      {% endif %}
+      <a class="twq-btn twq-btn--secondary" href="{% url 'reports:complaints_policy' %}#complaint-form">التواصل معنا</a>
+    </div>
+  </header>
+
+  <nav class="legal-nav" aria-label="سياسات المنصة">
+    <a href="{% url 'reports:terms_conditions' %}">الشروط والأحكام</a>
+    <a href="{% url 'reports:privacy_policy' %}">الخصوصية</a>
+    <a href="{% url 'reports:refund_policy' %}">الإلغاء والاسترجاع</a>
+    <a href="{% url 'reports:service_delivery_policy' %}">تقديم الخدمة</a>
+    <a href="{% url 'reports:complaints_policy' %}">الشكاوى والمقترحات</a>
+  </nav>
+
+  {% include "reports/partials/business_disclosure.html" with disclosure_variant="legal" %}
+</div>
+{% endblock %}

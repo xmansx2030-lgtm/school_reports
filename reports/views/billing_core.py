@@ -54,6 +54,7 @@ from ..discount_codes import (
     release_dead_redemptions,
     reserve_redemption,
 )
+from ..sales_policy import sales_state
 from ..moyasar_gateway import (
     MoyasarGatewayError,
     create_invoice as create_moyasar_invoice,
@@ -655,6 +656,12 @@ def _subscription_redirect(actor):
     if actor is not None and actor.is_on_behalf:
         return redirect(f"{url}?school={actor.school_id}")
     return redirect(url)
+
+
+def _purchases_closed_redirect(request, actor):
+    """يردّ محاولة شراء بعد إيقاف البيع إلى صفحة الاشتراك مع السبب."""
+    messages.error(request, sales_state().message)
+    return _subscription_redirect(actor)
 
 
 _ACTING_SCHOOL_SESSION_KEY = "subscription_acting_school_id"

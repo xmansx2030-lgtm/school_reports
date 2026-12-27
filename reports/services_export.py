@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from .academic_years import school_current_academic_year
 
+import gc
 import json
 from io import BytesIO
 
@@ -17,6 +18,7 @@ from django.utils import timezone
 
 from .gender_labels import school_gender_labels
 from .model_parts.approvals import ApprovalState
+from .school_export_parts import WHOLE, ExportBudget, ExportPart, export_temp_dir
 from .models import (
     Assignment,
     AchievementEvidenceImage,
@@ -611,7 +613,7 @@ def build_year_archive_index_bytes(
     summary_rows = [
         ("اسم المدرسة", getattr(school, "name", "") or ""),
         ("رمز المدرسة", getattr(school, "code", "") or ""),
-        ("السنة المحددة", archive_year_label(academic_year)),
+        ("السنة المحددة", archive_year_label(academic_year) if academic_year else "كل السنوات"),
         ("نطاق النسخة", "أرشيف مستندات وسجلات المدرسة"),
         (
             "ملاحظة السجلات الإدارية",
@@ -1194,12 +1196,14 @@ def _notifications_qs(school):
     )
 
 
-def _documents_qs(school, *, academic_year=None):
+def _documents_qs(school, *, academic_year=None, owner=None):
     qs = (
         Document.objects.filter(school=school)
         .select_related("owner", "department")
         .order_by("-created_at", "-id")
     )
+    if owner is not None:
+        qs = qs.filter(owner=owner)
     if academic_year:
         qs = qs.filter(academic_year=academic_year)
     return qs
@@ -1570,9 +1574,9 @@ def _notification_folder(notification) -> str:
     return f"{root}/{name}"
 
 
-def _administrative_file_fields(school):
+def _administrative_file_fields(school, *, part=WHOLE):
     """Original attachments/images for school-wide administrative records."""
-    for ticket in _tickets_qs(school).iterator(chunk_size=100):
+    for ticket in part.select(_tickets_qs(school), "tickets").iterator(chunk_size=100):
         folder = _ticket_folder(ticket)
         field = getattr(ticket, "attachment", None)
         name = getattr(field, "name", "") or ""
@@ -1586,7 +1590,7 @@ def _administrative_file_fields(school):
                 ext = os.path.splitext(image_name)[1].lower() or ".jpg"
                 yield f"{folder}/صورة-{index}{ext}", image
 
-    for notification in _notifications_qs(school).iterator(chunk_size=100):
+    for notification in part.select(_notifications_qs(school), "notifications").iterator(chunk_size=100):
         field = getattr(notification, "attachment", None)
         name = getattr(field, "name", "") or ""
         if not name:
@@ -1595,7 +1599,9 @@ def _administrative_file_fields(school):
         yield f"{_notification_folder(notification)}/المرفق{ext}", field
 
 
-def _file_fields_for_school(school, *, academic_year=None, teacher=None, school_wide=True):
+def _file_fields_for_school(
+    school, *, academic_year=None, teacher=None, school_wide=True, part=WHOLE
+):
     """مولّد ينتج (مسار_داخل_الأرشيف، حقل_الملف) لكل ملف فعلي للمدرسة.
 
     - ``academic_year``: قصر النطاق على سنة محددة (أو السنتينل UNCLASSIFIED لغير المصنّفة).
@@ -1607,9 +1613,10 @@ def _file_fields_for_school(school, *, academic_year=None, teacher=None, school_
     scope_teacher = teacher if not school_wide else None
 
     # 1) صور التقارير (ملف PDF لكل تقرير يُولَّد لاحقًا في باني الـ ZIP)
-    for rep in _reports_qs(
+    reports = _reports_qs(
         school, academic_year=academic_year, teacher=scope_teacher, school_wide=school_wide
-    ).iterator(chunk_size=200):
+    )
+    for rep in part.select(reports, "reports").iterator(chunk_size=200):
         folder = _report_folder(rep)
         evidences = list(rep.evidences.all())
         if evidences:
@@ -1636,7 +1643,7 @@ def _file_fields_for_school(school, *, academic_year=None, teacher=None, school_
     achievements = _achievement_files_qs(
         school, academic_year=academic_year, teacher=scope_teacher, school_wide=school_wide
     )
-    for ach in achievements.iterator(chunk_size=100):
+    for ach in part.select(achievements, "achievements").iterator(chunk_size=100):
         field = getattr(ach, "pdf_file", None)
         if not getattr(field, "name", ""):
             continue
@@ -1652,6 +1659,7 @@ def _file_fields_for_school(school, *, academic_year=None, teacher=None, school_
         evidence = evidence.filter(section__file__teacher=scope_teacher)
     if academic_year:
         evidence = evidence.filter(section__file__academic_year=academic_year)
+    evidence = part.select(evidence, "achievements", lookup="section__file_id")
     for ev in evidence.iterator(chunk_size=100):
         field = getattr(ev, "image", None)
         name = getattr(field, "name", "") or ""
@@ -1678,6 +1686,7 @@ def _file_fields_for_school(school, *, academic_year=None, teacher=None, school_
         evidence_reports = evidence_reports.filter(section__file__teacher=scope_teacher)
     if academic_year:
         evidence_reports = evidence_reports.filter(section__file__academic_year=academic_year)
+    evidence_reports = part.select(evidence_reports, "achievements", lookup="section__file_id")
     for evidence_report in evidence_reports.iterator(chunk_size=100):
         section_obj = evidence_report.section
         achievement_file = section_obj.file
@@ -1721,6 +1730,9 @@ def _file_fields_for_school(school, *, academic_year=None, teacher=None, school_
             leadership_evidence = leadership_evidence.filter(
                 section__portfolio__academic_year=academic_year
             )
+        leadership_evidence = part.select(
+            leadership_evidence, "leadership", lookup="section__portfolio_id"
+        )
         for evidence in leadership_evidence.iterator(chunk_size=100):
             field = getattr(evidence, "image", None)
             name = getattr(field, "name", "") or ""
@@ -1736,17 +1748,19 @@ def _file_fields_for_school(school, *, academic_year=None, teacher=None, school_
                 field,
             )
 
-    # 6) الوثائق المدرسية تحفظ بصيغتها الأصلية داخل الحزمة.
-    if school_wide:
+    # 6) الوثائق المدرسية تحفظ بصيغتها الأصلية داخل الحزمة. ونسخة المعلم لكل
+    # السنوات تضم الوثائق التي رفعها هو وحدها.
+    if school_wide or (teacher is not None and not academic_year):
         documents = _documents_qs(
             school,
             academic_year=None if academic_year == UNCLASSIFIED_YEAR else academic_year,
+            owner=scope_teacher,
         )
         if academic_year == UNCLASSIFIED_YEAR:
             from django.db.models import Q
 
             documents = documents.filter(Q(academic_year="") | Q(academic_year__isnull=True))
-        for document in documents.iterator(chunk_size=100):
+        for document in part.select(documents, "documents").iterator(chunk_size=100):
             field = getattr(document, "file", None)
             name = getattr(field, "name", "") or ""
             if not name:
@@ -1763,7 +1777,7 @@ def _file_fields_for_school(school, *, academic_year=None, teacher=None, school_
     if school_wide:
         from django.db.models import Q
 
-        for assignment in _assignments_qs(school):
+        for assignment in part.rest(_assignments_qs(school)):
             assignment_folder = _safe_segment(
                 f"{assignment.title} - {assignment.id}",
                 fallback=f"تكليف-{assignment.id}",
@@ -1795,7 +1809,7 @@ def _file_fields_for_school(school, *, academic_year=None, teacher=None, school_
     # 8) صور التقارير المرتبطة بالتجارب تُنسخ أيضاً تحت سجل التجربة. وجودها
     # في مجلد التقرير وحده لا يكفي عند قراءة أرشيف المختبر مستقلاً.
     if school_wide:
-        for experiment in _lab_experiments_qs(school):
+        for experiment in part.rest(_lab_experiments_qs(school)):
             report = getattr(experiment, "report", None)
             if report is None or report.school_id != school.pk:
                 continue
@@ -1828,7 +1842,7 @@ def _file_fields_for_school(school, *, academic_year=None, teacher=None, school_
     if academic_year or not school_wide:
         return
 
-    yield from _administrative_file_fields(school)
+    yield from _administrative_file_fields(school, part=part)
 
 
 def count_export_files(school, *, academic_year=None, teacher=None, school_wide=True) -> int:
@@ -1863,12 +1877,16 @@ def build_school_export_zip_file(
     school_wide=True,
     request=None,
     return_metadata=False,
+    part=WHOLE,
+    time_budget_seconds=None,
 ):
     """يبني أرشيف ZIP يحوي ملفات المدرسة الفعلية + فهرس + ملف تحقّق سلامة (SHA-256).
 
     - عند تمرير ``academic_year`` يصبح أرشيف سنة محددة (مع manifest سلامة للسنة).
     - عند عدم تمريرها يصبح تصدير المدرسة الكامل (مع فهرس Excel).
     - ``request`` (اختياري): يُمرَّر لتوليد PDF ملفات الإنجاز غير المخزّنة لحظيًا.
+    - ``part``: جزء من نسخة كبيرة. القيمة الافتراضية هي النسخة كلها في ملف واحد.
+    - ``school_wide=False`` بلا سنة: نسخة المعلم من أعماله في هذه المدرسة.
     - عند ``return_metadata=True`` يعيد ``(file, metadata)`` لإظهار تقرير اكتمال صريح.
     """
     import hashlib
@@ -1878,6 +1896,7 @@ def build_school_export_zip_file(
         field_identity,
         missing_file_details,
         school_original_file_fields,
+        school_part_original_file_fields,
         school_record_json_chunks,
         school_record_querysets,
     )
@@ -1893,62 +1912,83 @@ def build_school_export_zip_file(
     record_counts = {}
     index_failed = False
     complete_school_export = bool(school_wide and not academic_year)
-    report_count = _reports_qs(
-        school,
-        academic_year=academic_year,
-        teacher=teacher,
-        school_wide=school_wide,
-    ).count()
-    achievement_count = (
-        0
-        if is_unclassified
-        else _achievement_files_qs(
+    teacher_copy = bool(not school_wide and not academic_year)
+    if teacher_copy and teacher is None:
+        raise ValueError("نسخة المعلم تحتاج إلى صاحبها.")
+    budget = ExportBudget(time_budget_seconds)
+    budget.check()
+    report_count = part.select(
+        _reports_qs(
             school,
             academic_year=academic_year,
             teacher=teacher,
             school_wide=school_wide,
+        ),
+        "reports",
+    ).count()
+    achievement_count = (
+        0
+        if is_unclassified
+        else part.select(
+            _achievement_files_qs(
+                school,
+                academic_year=academic_year,
+                teacher=teacher,
+                school_wide=school_wide,
+            ),
+            "achievements",
         ).count()
     )
     leadership_count = (
-        _leadership_portfolios_qs(school, academic_year=academic_year).count()
+        part.select(_leadership_portfolios_qs(school, academic_year=academic_year), "leadership").count()
         if school_wide and not is_unclassified
         else 0
     )
-    ticket_count = _tickets_qs(school).count() if school_wide else 0
+    ticket_count = part.select(_tickets_qs(school), "tickets").count() if school_wide else 0
     circular_count = (
-        Notification.objects.filter(
-            school=school,
-            kind=Notification.Kind.CIRCULAR,
+        part.select(
+            Notification.objects.filter(school=school, kind=Notification.Kind.CIRCULAR),
+            "notifications",
         ).count()
         if school_wide
         else 0
     )
     notification_count = (
-        Notification.objects.filter(
-            school=school,
-            kind__in=(Notification.Kind.NOTIFICATION, Notification.Kind.NEWSLETTER),
+        part.select(
+            Notification.objects.filter(
+                school=school,
+                kind__in=(Notification.Kind.NOTIFICATION, Notification.Kind.NEWSLETTER),
+            ),
+            "notifications",
         ).count()
         if school_wide
         else 0
     )
     document_count = (
-        _documents_qs(school, academic_year=None if is_unclassified else academic_year).count()
-        if school_wide
+        part.select(
+            _documents_qs(
+                school,
+                academic_year=None if is_unclassified else academic_year,
+                owner=teacher if teacher_copy else None,
+            ),
+            "documents",
+        ).count()
+        if school_wide or teacher_copy
         else 0
     )
-    meeting_count = _meetings_qs(school).count() if school_wide else 0
-    plan_count = _plans_qs(school, academic_year=academic_year).count() if school_wide else 0
+    meeting_count = part.rest(_meetings_qs(school)).count() if school_wide else 0
+    plan_count = part.rest(_plans_qs(school, academic_year=academic_year)).count() if school_wide else 0
     initiative_count = (
-        _initiatives_qs(school, academic_year=academic_year).count()
+        part.rest(_initiatives_qs(school, academic_year=academic_year)).count()
         if school_wide
         else 0
     )
-    assignment_count = _assignments_qs(school).count() if school_wide else 0
-    lab_asset_count = _lab_assets_qs(school).count() if school_wide else 0
-    lab_handover_count = _lab_handovers_qs(school).count() if school_wide else 0
-    lab_experiment_count = _lab_experiments_qs(school).count() if school_wide else 0
+    assignment_count = part.rest(_assignments_qs(school)).count() if school_wide else 0
+    lab_asset_count = part.rest(_lab_assets_qs(school)).count() if school_wide else 0
+    lab_handover_count = part.rest(_lab_handovers_qs(school)).count() if school_wide else 0
+    lab_experiment_count = part.rest(_lab_experiments_qs(school)).count() if school_wide else 0
 
-    tmp = tempfile.SpooledTemporaryFile(max_size=24 * 1024 * 1024)
+    tmp = tempfile.SpooledTemporaryFile(max_size=24 * 1024 * 1024, dir=export_temp_dir())
     with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED, compresslevel=1) as zf:
         added = 0
 
@@ -1993,51 +2033,86 @@ def build_school_export_zip_file(
             if complete_school_export and identity in attempted_originals:
                 return
             attempted_originals.add(identity)
+            budget.check()
+            # القراءة وحدها قد تُحتسب ملفًا مفقودًا. أما فشل الكتابة (قرص ممتلئ)
+            # فيُسقط التجهيز: التقاطه هنا كان يُسلّم ملفًا تالفًا على أنه ناقص.
             try:
                 field.open("rb")
-                try:
-                    path = write_chunks(archive_path, iter(lambda: field.read(1024 * 1024), b""))
-                finally:
-                    field.close()
-                included_originals[identity] = path
+                first_chunk = field.read(1024 * 1024)
             except Exception:
                 missing_file_count += 1
                 missing_files.append(missing_file_details(archive_path, field))
+                return
+
+            def chunks():
+                chunk = first_chunk
+                while chunk:
+                    yield chunk
+                    chunk = field.read(1024 * 1024)
+
+            try:
+                included_originals[identity] = write_chunks(archive_path, chunks())
+            finally:
+                field.close()
 
         try:
-            if is_year_archive:
+            if not part.holds_rest:
+                pass  # الفهرس والسجلات في الجزء الأخير وحده.
+            elif is_year_archive or teacher_copy:
                 index_bytes = build_year_archive_index_bytes(
                     school,
                     academic_year,
                     teacher=teacher,
                     school_wide=school_wide,
                 )
-                write_bytes("فهرس-السنة.xlsx", index_bytes)
+                write_bytes(
+                    "فهرس-أعمالي.xlsx" if teacher_copy else "فهرس-السنة.xlsx",
+                    index_bytes,
+                )
             else:
                 write_bytes("ملخص-البيانات.xlsx", build_school_export_bytes(school))
         except Exception:
             missing_file_count += 1
             index_failed = True
 
-        if complete_school_export:
+        if complete_school_export and part.holds_rest:
             # Every child record and every state is retained in machine-readable
             # JSON; the presentation workbook remains a convenient index.
             # An error here fails the export instead of falsely claiming that a
             # school-wide metadata snapshot is complete.
             for model_name, queryset in school_record_querysets(school):
+                budget.check()
                 record_counts[model_name] = queryset.count()
                 write_chunks(
                     f"البيانات/{model_name}.json",
                     school_record_json_chunks(queryset, school),
                 )
 
+        if complete_school_export and part.excluding:
+            # ملفات الأجزاء الأخرى لا تُكرَّر هنا. وما لم يحمله جزءٌ منها بعينه،
+            # كصور التقرير القديمة، يبقى خارج هذه المجموعة فيُحفظ في هذا الجزء.
+            covered = ExportPart(only=part.excluding)
+            for _path, field in _file_fields_for_school(school, part=covered):
+                attempted_originals.add(field_identity(field))
+            for _path, field in school_part_original_file_fields(school, covered):
+                attempted_originals.add(field_identity(field))
+
         for arc_path, field in _file_fields_for_school(
-            school, academic_year=academic_year, teacher=teacher, school_wide=school_wide
+            school,
+            academic_year=academic_year,
+            teacher=teacher,
+            school_wide=school_wide,
+            part=part,
         ):
             write_original(arc_path, field)
 
         if complete_school_export:
-            for arc_path, field in school_original_file_fields(school):
+            originals = (
+                school_original_file_fields(school)
+                if part.holds_rest
+                else school_part_original_file_fields(school, part)
+            )
+            for arc_path, field in originals:
                 write_original(arc_path, field)
 
         # السجلات الإدارية غير مرتبطة بسنة دراسية في قاعدة البيانات. في النسخة
@@ -2071,9 +2146,11 @@ def build_school_export_zip_file(
         lab_experiment_pdf_failed = 0
 
         # (أ) ملف PDF لكل تقرير (لكل النطاقات بما فيها غير المصنّفة بسنة)
-        for rep in _reports_qs(
+        report_rows = _reports_qs(
             school, academic_year=academic_year, teacher=teacher, school_wide=school_wide
-        ).iterator(chunk_size=100):
+        )
+        for rep in part.select(report_rows, "reports").iterator(chunk_size=100):
+            budget.check()
             if weasy_unavailable:
                 rep_failed += 1
                 continue
@@ -2091,13 +2168,18 @@ def build_school_export_zip_file(
             arc = f"{_report_folder(rep)}/التقرير.pdf"
             write_bytes(arc, pdf_bytes)
             rep_ok += 1
+            if rep_ok % 20 == 0:
+                # مستند ReportLab يشير إلى نفسه، فتبقى صوره في الذاكرة حتى يجمعها
+                # جامع المهملات، وهو لا يستعجل لقلة عدد الكائنات.
+                gc.collect()
 
         # (ب) ملفات الإنجاز غير المخزّنة (لا تنطبق على غير المصنّفة بسنة)
         if not is_unclassified:
             ach_qs = _achievement_files_qs(
                 school, academic_year=academic_year, teacher=teacher, school_wide=school_wide
             )
-            for ach in ach_qs.iterator(chunk_size=100):
+            for ach in part.select(ach_qs, "achievements").iterator(chunk_size=100):
+                budget.check()
                 if getattr(getattr(ach, "pdf_file", None), "name", ""):
                     continue  # مخزّن مسبقًا وأُدرِج في المرور الأساسي
                 if weasy_unavailable:
@@ -2126,7 +2208,8 @@ def build_school_export_zip_file(
                 generate_ticket_archive_pdf,
             )
 
-            for ticket in _tickets_qs(school).iterator(chunk_size=100):
+            for ticket in part.select(_tickets_qs(school), "tickets").iterator(chunk_size=100):
+                budget.check()
                 if weasy_unavailable:
                     ticket_pdf_failed += 1
                     continue
@@ -2142,7 +2225,10 @@ def build_school_export_zip_file(
                 write_bytes(f"{_ticket_folder(ticket)}/سجل-الطلب.pdf", pdf_bytes)
                 ticket_pdf_ok += 1
 
-            for notification in _notifications_qs(school).iterator(chunk_size=100):
+            for notification in part.select(
+                _notifications_qs(school), "notifications"
+            ).iterator(chunk_size=100):
+                budget.check()
                 if weasy_unavailable:
                     notification_pdf_failed += 1
                     continue
@@ -2164,7 +2250,8 @@ def build_school_export_zip_file(
                 )
                 notification_pdf_ok += 1
 
-            for meeting in _meetings_qs(school).iterator(chunk_size=100):
+            for meeting in part.rest(_meetings_qs(school)).iterator(chunk_size=100):
+                budget.check()
                 try:
                     from .pdf_meeting import generate_meeting_pdf
 
@@ -2197,7 +2284,8 @@ def build_school_export_zip_file(
                 generate_plan_archive_pdf,
             )
 
-            for assignment in _assignments_qs(school):
+            for assignment in part.rest(_assignments_qs(school)):
+                budget.check()
                 try:
                     pdf_bytes = generate_assignment_archive_pdf(
                         assignment,
@@ -2213,7 +2301,8 @@ def build_school_export_zip_file(
                 write_bytes(f"التكليفات/{folder}/سجل-التكليف.pdf", pdf_bytes)
                 assignment_pdf_ok += 1
 
-            for plan in _plans_qs(school, academic_year=academic_year):
+            for plan in part.rest(_plans_qs(school, academic_year=academic_year)):
+                budget.check()
                 try:
                     pdf_bytes = generate_plan_archive_pdf(plan)
                 except Exception:
@@ -2226,10 +2315,10 @@ def build_school_export_zip_file(
                 write_bytes(f"الخطط/{folder}/الخطة.pdf", pdf_bytes)
                 plan_pdf_ok += 1
 
-            for initiative in _initiatives_qs(
-                school,
-                academic_year=academic_year,
+            for initiative in part.rest(
+                _initiatives_qs(school, academic_year=academic_year)
             ):
+                budget.check()
                 try:
                     pdf_bytes = generate_initiative_archive_pdf(initiative)
                 except Exception:
@@ -2242,8 +2331,8 @@ def build_school_export_zip_file(
                 write_bytes(f"المبادرات/{folder}/المبادرة.pdf", pdf_bytes)
                 initiative_pdf_ok += 1
 
-            lab_assets = list(_lab_assets_qs(school))
-            lab_handovers = list(_lab_handovers_qs(school))
+            lab_assets = list(part.rest(_lab_assets_qs(school)))
+            lab_handovers = list(part.rest(_lab_handovers_qs(school)))
             if lab_assets or lab_handovers:
                 try:
                     pdf_bytes = generate_lab_inventory_archive_pdf(
@@ -2260,7 +2349,8 @@ def build_school_export_zip_file(
                     )
                     lab_inventory_pdf_ok += 1
 
-            for experiment in _lab_experiments_qs(school):
+            for experiment in part.rest(_lab_experiments_qs(school)):
+                budget.check()
                 try:
                     pdf_bytes = generate_lab_experiment_archive_pdf(experiment)
                 except Exception:
@@ -2284,7 +2374,8 @@ def build_school_export_zip_file(
                 school,
                 academic_year=academic_year,
             )
-            for portfolio in leadership_qs:
+            for portfolio in part.select(leadership_qs, "leadership"):
+                budget.check()
                 if weasy_unavailable:
                     leadership_pdf_failed += 1
                     continue
@@ -2390,6 +2481,8 @@ def build_school_export_zip_file(
         content_notes.append("=" * 60)
 
         scope = archive_year_label(academic_year) if is_year_archive else "كل السنوات"
+        if part.title:
+            scope = f"{scope} — {part.title}"
         header = [
             "ملف تحقّق وسلامة الأرشيف — منصة توثيق",
             "=" * 60,
@@ -2417,6 +2510,7 @@ def build_school_export_zip_file(
             "schema_version": 1,
             "school": {"id": school.pk, "name": school.name, "code": school.code},
             "scope": "all_school_years" if complete_school_export else scope,
+            "part": part.title,
             "generated_at": generated_at,
             "is_partial": bool(missing_file_count or failed_pdf_total),
             "records": record_counts,

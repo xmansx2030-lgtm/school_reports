@@ -1,7 +1,7 @@
 {% extends "base.html" %}
-{% load static %}
+{% load static hijri_tags %}
 {% block title %}أرشفة المدرسة كاملة{% endblock %}
-{% block head %}<link rel="stylesheet" href="{% static 'css/school-data-export.css' %}?v=20261010.1">{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/school-data-export.css' %}?v=20261010.1"><link rel="stylesheet" href="{% static 'css/export-batch.css' %}?v=20261227.1">{% if batch.is_building %}<meta http-equiv="refresh" content="20">{% endif %}{% endblock %}
 {% block content %}
 <div class="school-export twq-page" aria-labelledby="schoolExportTitle">
   <nav class="school-export__back" aria-label="العودة">
@@ -11,17 +11,25 @@
     <div class="twq-page-header__heading">
       <p class="twq-page-header__eyebrow">حفظ محتويات المدرسة</p>
       <h1 id="schoolExportTitle" class="twq-page-header__title">أرشفة المدرسة كاملة</h1>
-      <p class="twq-page-header__lead">احتفظ بمحتويات <bdi>{{ active_school.name }}</bdi> لكل السنوات في ملف ZIP باسم المدرسة، يضم السجلات والمرفقات الأصلية وفهرسًا للبحث وتقريرًا للتحقق من الاكتمال.</p>
+      <p class="twq-page-header__lead">احتفظ بمحتويات <bdi>{{ active_school.name }}</bdi> لكل السنوات بصيغة ZIP باسم المدرسة، تضم السجلات والمرفقات الأصلية وفهرسًا للبحث وتقريرًا للتحقق من الاكتمال.</p>
       <dl class="twq-page-header__context school-export__context">
         <div><dt>اسم الملف</dt><dd><bdi>{{ archive_filename }}</bdi></dd></div>
         <div><dt>نطاق النسخة</dt><dd>جميع السنوات والحالات</dd></div>
       </dl>
     </div>
     <div class="twq-page-header__aside school-export__actions">
-      <a class="twq-btn twq-btn--primary" id="downloadBtn" href="{% url 'reports:school_data_export_zip' %}" aria-describedby="exportCompletionNote"><i class="fa-solid fa-file-zipper" aria-hidden="true"></i> تنزيل الأرشيف الكامل</a>
+      {% if not batch.is_building %}<a class="twq-btn {% if batch.has_files %}twq-btn--secondary{% else %}twq-btn--primary{% endif %}" id="downloadBtn" href="{% url 'reports:school_data_export_zip' %}" aria-describedby="exportCompletionNote"><i class="fa-solid fa-file-zipper" aria-hidden="true"></i> {% if batch %}تجهيز نسخة جديدة{% else %}تجهيز الأرشيف الكامل{% endif %}</a>{% endif %}
       <a class="twq-btn twq-btn--secondary" href="{% url 'reports:school_data_export_download' %}"><i class="fa-solid fa-file-excel" aria-hidden="true"></i> تنزيل الملخص Excel</a>
     </div>
   </header>
+
+  {% if batch %}
+  <section class="twq-section" id="exportFiles" aria-labelledby="exportFilesTitle">
+    <div class="twq-section__header"><div><h2 id="exportFilesTitle" class="twq-section__title">ملفات النسخة</h2><p class="twq-section__description">نسخة {{ batch.created_at|hijri }}</p></div></div>
+    {% url 'reports:school_data_export_zip' as zip_url %}
+    {% include "reports/partials/export_batch.html" with download_url=zip_url retry_url_name="reports:school_data_export_retry" %}
+  </section>
+  {% endif %}
 
   <section class="twq-section" aria-labelledby="exportScopeTitle">
     <div class="twq-section__header">
@@ -38,7 +46,7 @@
 
   <section class="twq-section school-export__verification" aria-labelledby="exportCompletionTitle">
     <h2 id="exportCompletionTitle" class="twq-section__title">بعد تنزيل النسخة</h2>
-    <p id="exportCompletionNote">قد يستغرق التجهيز وقتًا بحسب حجم المدرسة. عند اكتمال التنزيل افتح <bdi>تقرير-الاكتمال.json</bdi> و<bdi>الفهرس-والتحقق.txt</bdi>؛ تُذكر فيهما الملفات التي تعذرت قراءتها أو ملفات PDF التي تعذر توليدها، وتُصنّف الحزمة حينها كنسخة جزئية.</p>
+    <p id="exportCompletionNote">تُقسم نسخة المدرسة الكبيرة إلى عدة ملفات، وتبقى جاهزة للتنزيل {{ retention_days }} أيام. بعد التنزيل افتح <bdi>تقرير-الاكتمال.json</bdi> و<bdi>الفهرس-والتحقق.txt</bdi>؛ تُذكر فيهما الملفات التي تعذرت قراءتها أو ملفات PDF التي تعذر توليدها، وتُصنّف الحزمة حينها كنسخة جزئية.</p>
     <p>النسخة تُحفظ على جهازك. لحفظ نسخة ثابتة لسنة محددة داخل المنصة، استخدم <a href="{% url 'reports:school_archive' %}">أرشيف السنوات</a>.</p>
     <details class="school-export__limits">
       <summary>حدود النسخة وحماية بيانات الحسابات</summary>

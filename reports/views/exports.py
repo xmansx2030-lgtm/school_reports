@@ -16,8 +16,10 @@ from ..services_export import (
     export_summary_counts,
 )
 from ..services_archive import school_archive_enabled
-from ..generated_exports import async_exports_enabled, enqueue_generated_export
+from ..export_batches import latest_batch
+from ..generated_exports import async_exports_enabled, retry_export_part, start_school_export
 from ..models import GeneratedExportJob
+from ..sales_policy import purchases_closed
 from .export_jobs import export_creation_is_limited, generated_export_job_response
 
 _XLSX_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -36,7 +38,12 @@ def _require_manager_school(request: HttpRequest, *, require_addon=True):
         messages.error(request, "لا توجد مدرسة نشطة للتصدير.")
         return active_school, redirect("reports:admin_dashboard")
     # التصدير الكامل مرتبط باشتراك الأرشفة: غير مفعّل للمدارس غير المشتركة.
-    if require_addon and not school_archive_enabled(active_school):
+    # وبعد إيقاف الشراء لا سبيل إلى الإضافة، فيُتاح التصدير لكل مدرسة: بياناتها لها.
+    if (
+        require_addon
+        and not school_archive_enabled(active_school)
+        and not purchases_closed()
+    ):
         messages.error(request, "ميزة التصدير مرتبطة باشتراك الأرشفة وغير مفعّلة لهذه المدرسة. فعّل الاشتراك أولاً.")
         return active_school, redirect("reports:my_subscription")
     return active_school, None
@@ -65,6 +72,10 @@ def school_data_export(request: HttpRequest) -> HttpResponse:
             "record_model_count": len(record_counts),
             "archive_filename": export_zip_filename(active_school),
             "archive_exclusions": EXCLUDED_CONTENT,
+            "batch": latest_batch(
+                school=active_school, kind=GeneratedExportJob.Kind.SCHOOL_ZIP
+            ),
+            "retention_days": settings.GENERATED_EXPORT_RETENTION_DAYS,
         },
     )
 
@@ -128,14 +139,10 @@ def school_data_export_zip(request: HttpRequest) -> HttpResponse:
         return redirect_resp
 
     if async_exports_enabled():
-        job, created = enqueue_generated_export(
-            school=active_school,
-            requested_by=request.user,
-            kind=GeneratedExportJob.Kind.SCHOOL_ZIP,
-        )
+        _batch, created = start_school_export(school=active_school, requested_by=request.user)
         if created:
-            messages.info(request, "بدأ تجهيز ملف ZIP في الخلفية.")
-        return redirect(f"{reverse('reports:school_data_export_zip')}?job={job.pk}")
+            messages.info(request, "بدأ تجهيز نسخة المدرسة. يمكنك مغادرة الصفحة والعودة إليها لاحقًا.")
+        return redirect(f"{reverse('reports:school_data_export')}#exportFiles")
 
     try:
         zip_file, metadata = build_school_export_zip_file(
@@ -161,3 +168,30 @@ def school_data_export_zip(request: HttpRequest) -> HttpResponse:
     response["Cache-Control"] = "private, no-store"
     response["X-Archive-Status"] = "partial" if metadata["is_partial"] else "complete"
     return response
+
+
+@login_required(login_url="reports:login")
+@role_required({"manager"})
+@ratelimit(key="user", rate="30/h", method="POST", block=True)
+@require_http_methods(["POST"])
+def school_data_export_retry(request: HttpRequest, pk: int) -> HttpResponse:
+    """يعيد تجهيز جزء فاشل وحده، ولا يمس الأجزاء الجاهزة."""
+    active_school, redirect_resp = _require_manager_school(request, require_addon=False)
+    if redirect_resp is not None:
+        return redirect_resp
+    job = get_object_or_404(
+        GeneratedExportJob,
+        pk=pk,
+        school=active_school,
+        kind=GeneratedExportJob.Kind.SCHOOL_ZIP,
+    )
+    # يبني العامل الأجزاء بصلاحية طالبها. فإن تغيّر المدير أثناء التجهيز انتقل
+    # ما لم يكتمل منها إلى المدير الحالي.
+    GeneratedExportJob.objects.filter(
+        batch=job.batch,
+        batch__isnull=False,
+        status__in=(GeneratedExportJob.Status.FAILED, GeneratedExportJob.Status.QUEUED),
+    ).update(requested_by=request.user)
+    if retry_export_part(job):
+        messages.info(request, "أُعيد الجزء إلى قائمة التجهيز.")
+    return redirect(f"{reverse('reports:school_data_export')}#exportFiles")

@@ -8,9 +8,14 @@
 {% block content %}
 <div class="sar-page">
   <section class="sar-hero">
-    <div><h1><i class="fa-solid fa-school-circle-check"></i> إضافة مدرسة أخرى</h1><p>أدخل بيانات المدرسة لتُنشأ فورًا بمساحة مستقلة وباقة تجريبية، وتُربط بحسابك تلقائيًا. لن تختلط بيانات المدارس أو معلموها.</p></div>
+    <div><h1><i class="fa-solid fa-school-circle-check"></i> إضافة مدرسة أخرى</h1><p>{% if SALES.signups_closed %}إضافة مدارس جديدة متوقفة، وتبقى مدارسك الحالية كما هي.{% else %}أدخل بيانات المدرسة لتُنشأ فورًا بمساحة مستقلة وباقة تجريبية، وتُربط بحسابك تلقائيًا. لن تختلط بيانات المدارس أو معلموها.{% endif %}</p></div>
   </section>
   <div class="sar-grid">
+    {% if SALES.signups_closed %}
+    <section class="sar-card" data-sales-closed>
+      <h2>إضافة المدارس متوقفة</h2><p class="sar-muted">{{ SALES.message|linebreaksbr }}</p>
+    </section>
+    {% else %}
     <section class="sar-card">
       <h2>إضافة مدرسة جديدة</h2><p class="sar-muted">لا تحتاج إلى موافقة مدير المنصة؛ تُنشأ المدرسة مباشرة بعد التحقق من البيانات.</p>
       <form method="post" novalidate>{% csrf_token %}
@@ -21,6 +26,7 @@
         <button class="sar-submit" type="submit"><i class="fa-solid fa-plus"></i> إنشاء المدرسة وربطها بحسابي</button>
       </form>
     </section>
+    {% endif %}
     <aside class="sar-card">
       <h2>المدارس التي أضفتها</h2><p class="sar-muted">لكل مدرسة مساحة مستقلة واشتراك مستقل يمكنك إدارته من حسابك.</p>
       <div class="sar-list">

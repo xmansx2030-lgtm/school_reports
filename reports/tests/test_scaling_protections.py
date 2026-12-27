@@ -206,7 +206,7 @@ class GeneratedExportJobTests(TestCase):
         payload = tempfile.SpooledTemporaryFile(max_size=1024)
         payload.write(b"PK\x03\x04background-export")
         payload.seek(0)
-        build_zip.return_value = payload
+        build_zip.return_value = (payload, {})
         job = GeneratedExportJob.objects.create(
             school=self.school,
             requested_by=self.user,
