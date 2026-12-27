@@ -69,7 +69,12 @@ jobs:
         run: |
           # القفل لا requirements.txt: الأخير يصف المباشرة وحدها، والثغرات
           # وصلت الإنتاج عبر ما وراءها.
-          python -m pip_audit -r requirements.lock.txt --no-deps
+          #
+          # استثناء واحد مؤقت: CVE-2026-137940 في Pillow، ولا إصدار مصلحًا له
+          # حتى 2026-12-27. لا يقع إلا عبر `ImageMath`، ولا يستعمله المشروع ولا
+          # مكتباته. احذفه فور صدور إصدار أحدث من Pillow 13.0.0 وارفع القفل.
+          python -m pip_audit -r requirements.lock.txt --no-deps \
+            --ignore-vuln CVE-2026-137940
           python -m bandit -r config core reports maintenance operations manage.py \
             -x "reports/tests,reports/migrations,core/migrations,maintenance/migrations,maintenance/tests.py,operations/migrations,operations/tests.py" \
             --severity-level high --confidence-level high --quiet
