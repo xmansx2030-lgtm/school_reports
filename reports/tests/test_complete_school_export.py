@@ -250,7 +250,7 @@ class CompleteSchoolExportTests(TestCase):
 
         def revoked_during_build(*_args, **_kwargs):
             SchoolMembership.objects.filter(school=self.school, teacher=self.manager).update(role_type="teacher")
-            return BytesIO(b"PK-private-data")
+            return BytesIO(b"PK-private-data"), {}
 
         with patch("reports.services_export.build_school_export_zip_file", side_effect=revoked_during_build):
             with self.assertRaisesMessage(ValueError, "لم تعد صلاحية تصدير المدرسة"):

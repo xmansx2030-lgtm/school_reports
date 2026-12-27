@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% load static humanize hijri_tags %}
+{% block title %}نسخ المدارس قبل الإغلاق{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/export-batch.css' %}?v=20261227.1">{% endblock %}
+{% block content %}
+<div class="twq-page school-exports" aria-labelledby="schoolExportsTitle">
+  <header class="twq-page-header">
+    <div class="twq-page-header__heading">
+      <p class="twq-page-header__eyebrow">تمهيدًا لإغلاق المنصة</p>
+      <h1 id="schoolExportsTitle" class="twq-page-header__title">نسخ المدارس قبل الإغلاق</h1>
+      <p class="twq-page-header__lead">{% if not summary.total %}لا توجد مدارس مسجلة.{% elif summary.follow_up %}المدارس التي تحتاج إلى متابعة قبل إغلاق المنصة: {{ summary.follow_up|intcomma }} من {{ summary.total|intcomma }}.{% else %}لا توجد مدرسة تنتظر متابعة.{% endif %}</p>
+    </div>
+  </header>
+
+  <dl class="twq-metrics school-exports__metrics">
+    <div><dt>تحتاج إلى متابعة</dt><dd>{{ summary.follow_up|intcomma }}</dd></div>
+    <div><dt>نزّلت نسختها</dt><dd>{{ summary.downloaded|intcomma }}</dd></div>
+    <div><dt>بلا مدير نشط أو معطّلة</dt><dd>{{ summary.blocked|intcomma }}</dd></div>
+  </dl>
+
+  <form method="get" class="school-exports__filters" aria-label="تصفية المدارس">
+    <label><span>المدرسة</span><input class="twq-input" type="search" name="q" value="{{ query }}" placeholder="الاسم أو الرمز"></label>
+    <label><span>العرض</span><select class="twq-input" name="show">
+      <option value="follow" {% if show == 'follow' %}selected{% endif %}>تحتاج إلى متابعة</option>
+      <option value="downloaded" {% if show == 'downloaded' %}selected{% endif %}>نزّلت نسختها</option>
+      <option value="all" {% if show == 'all' %}selected{% endif %}>كل المدارس</option>
+    </select></label>
+    <button class="twq-btn twq-btn--primary" type="submit">تطبيق</button>
+  </form>
+
+  {% if page_obj.object_list %}
+  <ul class="school-exports__list">
+    {% for row in page_obj %}
+    <li class="school-exports__row">
+      <div class="school-exports__school">
+        <h2><a href="{% url 'reports:school_profile' row.school.pk %}">{{ row.school.name }}</a></h2>
+        <p>{% if row.manager %}{{ row.manager.name }}{% if row.manager.phone %} · <a href="tel:{{ row.manager.phone }}"><bdi dir="ltr">{{ row.manager.phone }}</bdi></a>{% endif %}{% else %}لا يوجد مدير نشط{% endif %}{% if not row.school.is_active %} · المدرسة معطّلة{% endif %}</p>
+      </div>
+      <dl class="school-exports__facts">
+        <div><dt>الاشتراك</dt><dd>{% if not row.subscription_end %}لا يوجد{% elif row.subscription_active %}حتى {{ row.subscription_end|hijri }}{% else %}منتهٍ{% endif %}</dd></div>
+        <div><dt>التقارير</dt><dd>{{ row.report_count|intcomma }}</dd></div>
+        {% if row.batch %}<div><dt>تاريخ النسخة</dt><dd>{{ row.batch.created_at|hijri }}</dd></div>{% endif %}
+      </dl>
+      <div class="school-exports__state">
+        <span class="twq-status" data-status="{{ row.tone }}">{{ row.label }}</span>
+        {% if row.batch %}
+          {% if row.state == 'building' %}<small>جُهّز {{ row.batch.ready_count }} من {{ row.batch.total }}</small>
+          {% elif row.state == 'failed' %}<small>تعذر {{ row.batch.failed_count }} من {{ row.batch.total }}</small>
+          {% elif row.state == 'ready' and row.batch.total > 1 %}<small>نُزّل {{ row.batch.downloaded_count }} من {{ row.batch.total }}</small>{% endif %}
+          {% if row.batch.issue_count %}<small>ملفات تعذر تضمينها: {{ row.batch.issue_count|intcomma }}</small>{% endif %}
+        {% elif row.state == 'blocked' %}<small>{% if not row.school.is_active %}فعّل المدرسة{% else %}عيّن مديرًا للمدرسة{% endif %} ليُنزّل النسخة</small>
+        {% endif %}
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% if page_obj.has_other_pages %}
+  <nav class="school-exports__pages" aria-label="صفحات القائمة">
+    {% if page_obj.has_previous %}<a class="twq-btn twq-btn--secondary" href="?show={{ show }}&amp;q={{ query|urlencode }}&amp;page={{ page_obj.previous_page_number }}">السابق</a>{% endif %}
+    <span>صفحة {{ page_obj.number }} من {{ page_obj.paginator.num_pages }}</span>
+    {% if page_obj.has_next %}<a class="twq-btn twq-btn--secondary" href="?show={{ show }}&amp;q={{ query|urlencode }}&amp;page={{ page_obj.next_page_number }}">التالي</a>{% endif %}
+  </nav>
+  {% endif %}
+  {% else %}
+  <p class="school-exports__empty">{% if query %}لا توجد مدرسة تطابق البحث في هذا العرض.{% elif show == 'downloaded' %}لم تنزّل أي مدرسة نسختها بعد.{% elif show == 'follow' %}لا توجد مدرسة تحتاج إلى متابعة.{% else %}لا توجد مدارس مسجلة.{% endif %}</p>
+  {% endif %}
+
+  <p class="school-exports__note">تُسجَّل النسخة «نُزّلت» عندما يطلب المدير ملفاتها كلها. لا يعرف الخادم هل اكتمل حفظها على جهازه، فتأكد من المدير قبل حذف أي بيانات.</p>
+</div>
+{% endblock %}

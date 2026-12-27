@@ -264,7 +264,13 @@ services:
     <<: *app
     mem_limit: 768m
     cpus: 0.50
+    environment: &export-environment
+      RELEASE_SHA: ${RELEASE_SHA:-unknown}
+      RELEASE_IMAGE: ${APP_IMAGE}
+      EXPORT_TEMP_DIR: /app/export-tmp
     volumes:
+      # يجهّز النسخ عند تعطل worker-media، فيحتاج إلى القرص نفسه.
+      - export-tmp:/app/export-tmp
       - ${FIREBASE_SERVICE_ACCOUNT_FILE:-./deploy/hetzner/firebase-service-account.json}:/run/secrets/firebase-service-account.json:ro
       - static-data:/app/staticfiles:ro
     networks:
@@ -292,6 +298,13 @@ services:
     <<: *app
     mem_limit: 1536m
     cpus: 1.00
+    # ‏/tmp ذاكرةٌ سعتها 128 ميجابايت، ونسخة المدرسة أكبر منها. فتُكتب على القرص،
+    # ويُحرَّر حيّزها تلقائياً بانتهاء العملية ولو قُتلت.
+    environment: *export-environment
+    volumes:
+      - ./deploy/hetzner/firebase-service-account.json:/run/secrets/firebase-service-account.json:ro
+      - static-data:/app/staticfiles:ro
+      - export-tmp:/app/export-tmp
     networks:
       - backend
       - edge
@@ -326,3 +339,4 @@ volumes:
   postgres-data:
   redis-data:
   static-data:
+  export-tmp:

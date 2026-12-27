@@ -42,6 +42,7 @@ from ..flexible_pricing import (
     serialize_flexible_pricing_catalog,
 )
 from ..pricing import SUBSCRIPTION_ADDON_NOTES, SUBSCRIPTION_INCLUDED_FEATURES
+from ..sales_policy import purchases_closed
 from ..moyasar_gateway import (
     MoyasarGatewayError,
     create_invoice as create_moyasar_invoice,
@@ -79,6 +80,7 @@ from .billing_core import (
     _PaymentActor,
     _requested_school_id,
     _resolve_payment_actor,
+    _purchases_closed_redirect,
     _subscription_redirect,
     _ACTING_SCHOOL_SESSION_KEY,
     _remember_acting_school,
@@ -243,6 +245,8 @@ def _sync_moyasar_batch(batch_ref: str) -> str:
 @require_http_methods(["POST"])
 def moyasar_checkout_create(request):
     membership = _manager_payment_membership(request)
+    if purchases_closed():
+        return _purchases_closed_redirect(request, membership)
     if not moyasar_is_enabled():
         messages.error(request, "الدفع الإلكتروني غير متاح حاليًا.")
         return _subscription_redirect(membership)
@@ -544,6 +548,8 @@ def _tamara_risk_assessment(school, items):
 @require_http_methods(["POST"])
 def tamara_checkout_create(request):
     membership = _manager_payment_membership(request)
+    if purchases_closed():
+        return _purchases_closed_redirect(request, membership)
     if not tamara_is_enabled():
         messages.error(request, "الدفع عبر تمارا غير متاح حاليًا.")
         return _subscription_redirect(membership)

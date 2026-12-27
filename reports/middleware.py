@@ -738,6 +738,9 @@ class SubscriptionMiddleware:
         except Exception:
             is_expired = True
 
+        if is_expired and self._data_takeout_allowed(request, is_manager=is_manager):
+            return self.get_response(request)
+
         if is_expired:
             # لو كان الطلب JSON/AJAX نرجع 403 بدل redirect
             try:
@@ -752,6 +755,22 @@ class SubscriptionMiddleware:
             return redirect('reports:subscription_expired')
 
         return self.get_response(request)
+
+    @staticmethod
+    def _data_takeout_allowed(request, *, is_manager: bool) -> bool:
+        """بعد إيقاف الشراء تبقى نسخة البيانات متاحة لمن انتهى اشتراكه."""
+        from .sales_policy import (
+            DATA_TAKEOUT_VIEWS,
+            MANAGER_DATA_TAKEOUT_VIEWS,
+            purchases_closed,
+        )
+
+        view_name = _resolved_view_name(request)
+        if view_name not in DATA_TAKEOUT_VIEWS and not (
+            is_manager and view_name in MANAGER_DATA_TAKEOUT_VIEWS
+        ):
+            return False
+        return purchases_closed()
 
 
 class ForcePasswordChangeMiddleware:

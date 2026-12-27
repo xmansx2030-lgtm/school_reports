@@ -3,7 +3,6 @@ from io import BytesIO
 import json
 import logging
 from pathlib import Path
-from types import SimpleNamespace
 import uuid
 
 from django.contrib import messages
@@ -29,6 +28,7 @@ from urllib.parse import urlencode
 from reports.moyasar_gateway import MoyasarGatewayError, is_enabled as moyasar_is_enabled
 from reports.models import Teacher
 from reports.report_review import normalise_draft, review_draft
+from reports.sales_policy import purchases_closed, sales_closed_response, sales_state, signups_closed
 
 from .assistant_views import personal_assistant_template_context
 from .access import subscription_can_write, support_access_for_workspace, workspace_for_request, workspace_owner
@@ -38,6 +38,7 @@ from .billing import (
     generate_personal_invoice_pdf,
     sync_personal_payment,
 )
+from .exports import printable_personal_report
 from .forms import (
     PersonalEmailForm,
     PersonalEvidenceForm,
@@ -88,6 +89,8 @@ def register(request):
         ).exists():
             return redirect("personal:checkout_start", plan_id=int(requested_plan))
         return redirect("personal:setup")
+    if signups_closed():
+        return sales_closed_response(request)
     selected_plan = None
     requested_plan = (request.GET.get("plan") or "").strip()
     if requested_plan.isdigit():
@@ -132,6 +135,9 @@ def register(request):
 def setup(request):
     owner = workspace_owner(request)
     workspace = workspace_for_request(request)
+    if workspace is None and signups_closed():
+        # تعديل مساحة قائمة يبقى متاحًا؛ الممنوع إنشاء مساحة جديدة.
+        return sales_closed_response(request)
     form = PersonalWorkspaceForm(request.POST or None, instance=workspace)
     next_url = (request.POST.get("next") or request.GET.get("next") or "").strip()
     safe_next = next_url if url_has_allowed_host_and_scheme(
@@ -169,6 +175,11 @@ def setup(request):
 @ratelimit(key="user", rate="5/m", method="POST", block=True)
 @require_http_methods(["GET", "POST"])
 def checkout_start(request, plan_id):
+    if purchases_closed():
+        if request.user.is_authenticated and workspace_for_request(request) is not None:
+            messages.error(request, sales_state().message)
+            return redirect("personal:billing")
+        return sales_closed_response(request)
     plan = get_object_or_404(
         PersonalPlan.objects.filter(is_active=True, is_published=True, price__gt=0),
         pk=plan_id,
@@ -886,21 +897,7 @@ def report_print(request, pk):
     request.personal_academic_year = report.academic_year
     evidence = list(personal_evidence_for_year(request.personal_workspace, report.academic_year).filter(report=report, show_in_print=True).order_by("order", "id"))
     images = [item for item in evidence if item.is_image]
-    printable_report = SimpleNamespace(
-        id=report.pk, pk=report.pk, title=report.title,
-        report_date=report.report_date, academic_year=report.academic_year,
-        day_name="", category=SimpleNamespace(name=report.category) if report.category else None,
-        teacher_name=report.teacher_name,
-        show_goal=report.show_goals and bool(report.goals), goal=report.goals,
-        show_details=report.show_details and bool(report.description), idea=report.description,
-        show_implementation=report.show_implementation and bool(report.implementation),
-        implementation_method=report.implementation,
-        show_results=report.show_results and bool(report.results), results=report.results,
-        show_recommendations=report.show_recommendations and bool(report.recommendations),
-        recommendations=report.recommendations,
-        show_beneficiaries=report.show_beneficiaries,
-        beneficiaries_count=report.beneficiaries_count,
-    )
+    printable_report = printable_personal_report(report)
     response = render(request, "reports/report_print.html", {
         "document_title": report.title, "r": printable_report,
         "personal_report": report, "personal_mode": True,

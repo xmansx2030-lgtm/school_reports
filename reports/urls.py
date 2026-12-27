@@ -46,6 +46,8 @@ urlpatterns = [
     path("profile/my-data/", views.my_data, name="my_data"),
     path("profile/my-data/download/", views.my_data_download, name="my_data_download"),
     path("profile/my-data/readable/", views.my_data_readable, name="my_data_readable"),
+    path("profile/my-data/files/", views.my_data_files, name="my_data_files"),
+    path("profile/my-data/files/<int:pk>/retry/", views.my_data_file_retry, name="my_data_file_retry"),
     path("profile/my-data/erasure/", views.request_erasure, name="request_erasure"),
     # مفاتيح التكامل — لمدير المدرسة وحده.
     path("integrations/keys/", views.api_keys_list, name="api_keys"),
@@ -382,6 +384,8 @@ urlpatterns = [
     path("staff/export/", views.school_data_export, name="school_data_export"),
     path("staff/export/download/", views.school_data_export_download, name="school_data_export_download"),
     path("staff/export/download/zip/", views.school_data_export_zip, name="school_data_export_zip"),
+    path("staff/export/parts/<int:pk>/retry/", views.school_data_export_retry, name="school_data_export_retry"),
+    path("platform/school-exports/", views.platform_school_exports, name="platform_school_exports"),
 
     # =========================
     # التذاكر (Requests/Tickets)

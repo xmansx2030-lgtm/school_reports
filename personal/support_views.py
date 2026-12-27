@@ -9,6 +9,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
 from reports.models import AuditLog
+from reports.sales_policy import OWNER_EXCEPTION_WARNING, purchases_closed
 from .models import PersonalSubscription, PersonalWorkspace
 from .services import ensure_personal_subscription
 from .support_forms import PersonalMaintenanceSubscriptionForm
@@ -40,6 +41,8 @@ def subscription_settings(request, pk):
                     user_agent=request.META.get("HTTP_USER_AGENT", "")[:500],
                 )
                 messages.success(request, "حُفظت إعدادات الاشتراك وسُجّل التعديل الإداري.")
+                if result.is_current and purchases_closed():
+                    messages.warning(request, OWNER_EXCEPTION_WARNING)
                 return redirect("personal:platform_subscriber_detail", pk=workspace.pk)
     else:
         form = PersonalMaintenanceSubscriptionForm(instance=subscription)

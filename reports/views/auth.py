@@ -40,6 +40,7 @@ from ..middleware import (
     is_force_password_change_required,
 )
 from ..personal_routing import is_personal_only_workspace_user
+from ..sales_policy import sales_closed_response, signups_closed
 from ..marketing_attribution import capture_marketing_attribution
 from ..models import DepartmentMembership, SchoolMembership, TeacherTotpDevice, WebAuthnCredential
 from ..forms import AccountPasswordResetForm, AccountSetPasswordForm
@@ -1900,6 +1901,10 @@ def platform_landing(request: HttpRequest) -> HttpResponse:
                 active_school=_get_active_school(request),
             )
         )
+
+    if signups_closed():
+        # صفحة الهبوط تبيع اشتراكًا لم يعد متاحًا، فتحلّ محلها صفحة الإيقاف كاملةً.
+        return sales_closed_response(request, status=200)
 
     capture_marketing_attribution(request)
 

@@ -6,6 +6,7 @@ import logging
 from datetime import timedelta
 from typing import Any
 
+from celery.exceptions import SoftTimeLimitExceeded
 from django.conf import settings
 from django.core.files import File
 from django.db import transaction
@@ -16,6 +17,13 @@ from core.observability import report_degraded as _degraded, soft_fail
 
 from .cache_utils import redis_cache_lock
 from .models import GeneratedExportJob, School, SchoolYearArchive, Teacher
+from .school_export_parts import (
+    WHOLE,
+    ExportBudgetExceeded,
+    ExportPart,
+    merged_records,
+    split_records,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -23,6 +31,61 @@ logger = logging.getLogger(__name__)
 def locked_generated_export_job(job_id: int) -> GeneratedExportJob | None:
     """Lock only the job row; nullable joins make PostgreSQL reject FOR UPDATE."""
     return GeneratedExportJob.objects.select_for_update().filter(pk=job_id).first()
+
+
+def _job_part(job: GeneratedExportJob) -> ExportPart:
+    parameters = job.parameters or {}
+    if parameters.get("only"):
+        return ExportPart(only=parameters["only"], title=job.part_title)
+    if parameters.get("rest"):
+        siblings = GeneratedExportJob.objects.filter(
+            batch=job.batch, school_id=job.school_id
+        ).values_list("parameters", flat=True)
+        return ExportPart(
+            excluding=merged_records((row or {}).get("only") or {} for row in siblings),
+            title=job.part_title,
+        )
+    return WHOLE
+
+
+def _part_filename(job: GeneratedExportJob, filename: str) -> str:
+    parameters = job.parameters or {}
+    if not (parameters.get("only") or parameters.get("rest")):
+        return filename
+    from .services_export import _safe_segment
+
+    stem = filename.removesuffix(".zip")
+    title = job.part_title.removeprefix(f"{job.school.name} — ")
+    return f"{stem} - {job.part_number:02d} - {_safe_segment(title)}.zip"
+
+
+def _split_part(job: GeneratedExportJob) -> bool:
+    """يقسم جزءًا تجاوز مهلته نصفين. إعادةُ المحاولة به كما هو تفشل بالطريقة نفسها."""
+    parameters = dict(job.parameters or {})
+    halves = split_records(parameters.get("only") or {})
+    if halves is None:
+        return False
+    parameters = {
+        key: value for key, value in parameters.items() if not key.startswith("core_recovery_")
+    }
+    with transaction.atomic():
+        GeneratedExportJob.objects.filter(pk=job.pk).update(
+            parameters={**parameters, "only": halves[0]},
+            status=GeneratedExportJob.Status.QUEUED,
+            started_at=None,
+            dispatched_at=None,
+        )
+        GeneratedExportJob.objects.create(
+            school_id=job.school_id,
+            requested_by_id=job.requested_by_id,
+            kind=job.kind,
+            batch=job.batch,
+            part_number=job.part_number,
+            part_title=f"{job.part_title[:140]} - تتمة",
+            parameters={**parameters, "only": halves[1]},
+        )
+    logger.warning("Export part exceeded its budget and was split job=%s", job.pk)
+    return True
 
 
 def build_generated_export_job(job_id: int) -> bool:
@@ -73,15 +136,50 @@ def build_generated_export_job(job_id: int) -> bool:
         archive: SchoolYearArchive | None = None
         metadata: dict[str, Any] | None = None
         try:
-            school = School.objects.get(pk=job.school_id)
+            school = School.objects.filter(pk=job.school_id).first()
             requested_by = Teacher.objects.filter(pk=job.requested_by_id).first()
             params = dict(job.parameters or {})
 
-            if job.kind == GeneratedExportJob.Kind.SCHOOL_ZIP:
+            budget_seconds = getattr(settings, "GENERATED_EXPORT_BUILD_SECONDS", 1380)
+
+            if job.kind == GeneratedExportJob.Kind.PERSONAL_YEAR_ZIP:
+                from personal.exports import (
+                    build_personal_year_zip,
+                    exportable_workspace,
+                    personal_year_filename,
+                )
+
+                academic_year = str(params.get("academic_year") or "")
+                workspace = exportable_workspace(params.get("workspace"), requested_by)
+                zip_file, metadata = build_personal_year_zip(
+                    workspace, academic_year, time_budget_seconds=budget_seconds
+                )
+                filename = personal_year_filename(academic_year)
+            elif school is None:
+                raise ValueError("المدرسة المرتبطة بالنسخة لم تعد موجودة.")
+            elif job.kind == GeneratedExportJob.Kind.SCHOOL_ZIP:
                 require_school_export_permission(requested_by, school)
-                zip_file = build_school_export_zip_file(school, request=None)
-                filename = export_zip_filename(school)
-                metadata = None
+                zip_file, metadata = build_school_export_zip_file(
+                    school,
+                    request=None,
+                    return_metadata=True,
+                    part=_job_part(job),
+                    time_budget_seconds=budget_seconds,
+                )
+                filename = _part_filename(job, export_zip_filename(school))
+            elif job.kind == GeneratedExportJob.Kind.TEACHER_ZIP:
+                if requested_by is None or not requested_by.is_active:
+                    raise ValueError("حساب صاحب النسخة لم يعد نشطًا.")
+                zip_file, metadata = build_school_export_zip_file(
+                    school,
+                    teacher=requested_by,
+                    school_wide=False,
+                    request=None,
+                    return_metadata=True,
+                    part=_job_part(job),
+                    time_budget_seconds=budget_seconds,
+                )
+                filename = _part_filename(job, f"أعمالي - {export_zip_filename(school)}")
             else:
                 academic_year = str(params.get("academic_year") or "").strip()
                 if not academic_year:
@@ -94,6 +192,7 @@ def build_generated_export_job(job_id: int) -> bool:
                     school_wide=school_wide,
                     request=None,
                     return_metadata=True,
+                    time_budget_seconds=budget_seconds,
                 )
                 filename = archive_zip_filename(school, academic_year)
 
@@ -197,18 +296,11 @@ def build_generated_export_job(job_id: int) -> bool:
                 job.content_type = "application/zip"
                 job.size_bytes = size_bytes
                 job.completed_at = timezone.now()
+                job.issue_count = int((metadata or {}).get("missing_file_count") or 0) + int(
+                    (metadata or {}).get("failed_pdf_count") or 0
+                )
                 job.expires_at = timezone.now() + timedelta(
-                    hours=max(
-                        1,
-                        int(
-                            getattr(
-                                settings,
-                                "GENERATED_EXPORT_RETENTION_HOURS",
-                                6,
-                            )
-                            or 6
-                        ),
-                    )
+                    days=max(1, int(getattr(settings, "GENERATED_EXPORT_RETENTION_DAYS", 7) or 7))
                 )
                 job.save(
                     update_fields=[
@@ -219,8 +311,14 @@ def build_generated_export_job(job_id: int) -> bool:
                         "size_bytes",
                         "completed_at",
                         "expires_at",
+                        "issue_count",
                     ]
                 )
+                if job.batch:
+                    # تنتهي الأجزاء معًا: جزء أول ينتهي قبل اكتمال الأخير يُفسد النسخة.
+                    GeneratedExportJob.objects.filter(
+                        batch=job.batch, status=GeneratedExportJob.Status.READY
+                    ).update(expires_at=job.expires_at)
 
             opmetrics.increment(f"generated_export.success.{job.kind}")
             logger.info(
@@ -232,6 +330,9 @@ def build_generated_export_job(job_id: int) -> bool:
             )
             return True
         except Exception as exc:
+            if isinstance(exc, (ExportBudgetExceeded, SoftTimeLimitExceeded)) and _split_part(job):
+                opmetrics.increment("generated_export.split")
+                return False
             logger.exception("Generated export failed job=%s", job_id)
             GeneratedExportJob.objects.filter(pk=job_id).update(
                 status=GeneratedExportJob.Status.FAILED,

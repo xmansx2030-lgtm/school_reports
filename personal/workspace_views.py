@@ -1,13 +1,9 @@
 """Self-service tools for independent teachers, isolated from school tenancy."""
 
 
-import json
-import shutil
 from itertools import islice
 from types import SimpleNamespace
 from urllib.parse import urlsplit
-from tempfile import SpooledTemporaryFile
-from zipfile import ZIP_DEFLATED, ZipFile
 
 from django.contrib import messages
 from django.contrib.auth import update_session_auth_hash
@@ -27,11 +23,15 @@ from django.views.decorators.http import require_GET, require_http_methods, requ
 from django_ratelimit.decorators import ratelimit
 
 from reports.forms import MyPasswordChangeForm, MyProfilePhoneForm
+from reports.generated_exports import async_exports_enabled, start_personal_year_export
 from reports.middleware import clear_force_password_change_flag, is_force_password_change_required
 from reports.model_parts.schools import normalize_sa_mobile_identity
+from reports.models import GeneratedExportJob
+from reports.views.export_jobs import generated_export_job_response
 
 from .forms import PersonalAccountForm, PersonalInitiativeForm, PersonalNoticeForm
 from .access import subscription_can_write, workspace_owner
+from .exports import build_personal_year_zip, personal_year_filename
 from .models import (
     PersonalAcademicYear, PersonalInitiative,
     PersonalNotice, PersonalNoticeRecipient, PersonalWorkspace,
@@ -96,89 +96,24 @@ def year_export(request, value):
     ws = request.personal_workspace
     if value not in personal_year_values(ws):
         raise Http404
-    year_record = PersonalAcademicYear.objects.filter(workspace=ws, value=value).first() or PersonalAcademicYear(workspace=ws, value=value)
-    reports = list(ws.reports.filter(academic_year=value).order_by("id"))
-    initiatives = list(ws.initiatives.filter(academic_year=value).order_by("id"))
-    courses = list(ws.courses.filter(academic_year=value).order_by("id"))
-    evidence = list(ws.evidence.filter(academic_year=value).order_by("id"))
-    report_ids = {row.pk for row in reports}
-    initiative_ids = {row.pk for row in initiatives}
-    evidence_ids = {row.pk for row in evidence}
-    sections = list(ws.portfolio_sections.filter(academic_year=value).prefetch_related(
-        "linked_reports", "linked_evidence"
-    ))
-    manifest = {
-        "academic_year": value,
-        "owner": ws.owner.name,
-        "portfolio_profile": {
-            "qualifications": year_record.qualifications,
-            "professional_experience": year_record.professional_experience,
-            "specialization": year_record.specialization,
-            "teaching_load": year_record.teaching_load,
-            "subjects_taught": year_record.subjects_taught,
-            "contact_info": year_record.contact_info,
-        },
-        "reports": [{
-            "id": row.pk, "title": row.title, "category": row.category,
-            "date": row.report_date.isoformat(), "description": row.description,
-            "goals": row.goals, "implementation": row.implementation,
-            "results": row.results, "recommendations": row.recommendations,
-            "show_goals": row.show_goals, "show_implementation": row.show_implementation,
-            "show_details": row.show_details,
-            "show_results": row.show_results, "show_recommendations": row.show_recommendations,
-            "show_beneficiaries": row.show_beneficiaries,
-            "beneficiaries_count": row.beneficiaries_count,
-            "teacher_name": row.teacher_name, "school_name": row.school_name,
-            "principal_name": row.principal_name,
-            "status": row.status,
-            "trashed_at": row.trashed_at.isoformat() if row.trashed_at else None,
-        } for row in reports],
-        "initiatives": [{
-            "id": row.pk, "title": row.title, "summary": row.summary,
-            "impact": row.impact, "status": row.status,
-            "is_best_practice": row.is_best_practice,
-        } for row in initiatives],
-        "courses": [{
-            "id": row.pk, "title": row.title, "provider": row.provider,
-            "start_date": row.start_date.isoformat(),
-            "completion_date": row.completion_date.isoformat() if row.completion_date else None,
-            "hours": str(row.hours), "description": row.description,
-            "certificate_evidence_id": row.certificate_id if row.certificate_id in evidence_ids else None,
-        } for row in courses],
-        "evidence": [],
-        "portfolio_sections": [{
-            "code": section.code, "title": section.get_code_display(),
-            "teacher_notes": section.teacher_notes,
-            "report_ids": [link.report_id for link in section.linked_reports.all() if link.report_id in report_ids],
-            "evidence_ids": [link.evidence_id for link in section.linked_evidence.all() if link.evidence_id in evidence_ids],
-        } for section in sections],
-    }
-    archive = SpooledTemporaryFile(max_size=8 * 1024 * 1024)
-    with ZipFile(archive, "w", compression=ZIP_DEFLATED) as bundle:
-        for item in evidence:
-            entry = {
-                "id": item.pk, "title": item.title, "description": item.description,
-                "report_id": item.report_id if item.report_id in report_ids else None,
-                "initiative_id": item.initiative_id if item.initiative_id in initiative_ids else None,
-                "source_url": item.source_url,
-                "order": item.order, "display_size": item.display_size,
-                "fit_mode": item.fit_mode, "show_in_print": item.show_in_print,
-            }
-            if item.file:
-                suffix = item.file.name.rsplit(".", 1)[-1].lower()
-                suffix = suffix if suffix in {"pdf", "jpg", "jpeg", "png", "webp"} else "bin"
-                filename = f"evidence/{item.pk}.{suffix}"
-                try:
-                    with item.file.open("rb") as source, bundle.open(filename, "w") as target:
-                        shutil.copyfileobj(source, target)
-                except (OSError, FileNotFoundError):
-                    entry["file_missing"] = True
-                else:
-                    entry["file"] = filename
-            manifest["evidence"].append(entry)
-        bundle.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2))
-    archive.seek(0)
-    response = FileResponse(archive, as_attachment=True, filename=f"personal-work-{value}.zip")
+    job_id = request.GET.get("job")
+    if job_id:
+        return generated_export_job_response(
+            request,
+            job_id=job_id,
+            fallback_url=reverse("personal:years"),
+            expected_kind=GeneratedExportJob.Kind.PERSONAL_YEAR_ZIP,
+            expected_workspace=ws,
+            base_template="personal/base.html",
+        )
+    if async_exports_enabled():
+        batch, _created = start_personal_year_export(
+            workspace=ws, academic_year=value, requested_by=request.user
+        )
+        job = GeneratedExportJob.objects.get(batch=batch)
+        return redirect(f"{request.path}?job={job.pk}")
+    archive, _metadata = build_personal_year_zip(ws, value)
+    response = FileResponse(archive, as_attachment=True, filename=personal_year_filename(value))
     response["Cache-Control"] = "private, no-store"
     response["X-Content-Type-Options"] = "nosniff"
     return response

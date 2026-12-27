@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load humanize %}
+{% load humanize hijri_tags %}
 
 {% block title %}إعدادات المنصة{% endblock %}
 
@@ -366,6 +366,7 @@
     flex-wrap: wrap;
   }
   .platform-settings-scope .actions .btn { min-height: 44px; }
+  .platform-settings-scope .preview--pairs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   @media(max-width:1000px){
     .platform-settings-scope .ai-feature-grid { grid-template-columns: 1fr; }
     .platform-settings-scope .ai-feature-card { min-height: 0; }
@@ -485,6 +486,70 @@
             يدعم تنسيق ماركداون البسيط (عناوين، قوائم، و**عريض**). اتركها فارغة لاستخدام الرسالة الافتراضية في شاشة الصيانة.
           </div>
           {% for e in form.maintenance_message.errors %}<div class="error">{{ e }}</div>{% endfor %}
+        </div>
+      </section>
+
+      <section class="section maintenance-box {% if form.signups_closed.value or form.purchases_closed.value %}is-enabled{% endif %}" id="salesStopBox">
+        <div class="u-span-all">
+          <h2><i class="fa-solid fa-store-slash" aria-hidden="true"></i> إيقاف الاشتراكات تمهيدًا للإغلاق</h2>
+          <div class="help">يستمر المشتركون الحاليون حتى نهاية مدتهم، وتُستكمل المدفوعات التي بدأت قبل الإيقاف.</div>
+        </div>
+        {% with outlook=closing_outlook %}
+        <div class="preview preview--pairs u-span-all" aria-label="موعد الإغلاق المتوقع">
+          <div class="metric">
+            <span>نهاية آخر اشتراك فعال</span>
+            <strong>{% if outlook.closing_date %}{{ outlook.closing_date|hijri }} هـ{% else %}لا يوجد{% endif %}</strong>
+            {% if outlook.closing_date %}<div class="help"><bdi dir="ltr">{{ outlook.closing_date|date:"Y-m-d" }}</bdi></div>{% endif %}
+          </div>
+          <div class="metric">
+            <span>اشتراكات المدارس السارية</span>
+            <strong>{{ outlook.school_count|intcomma }}</strong>
+            {% if outlook.school_end %}<div class="help">آخرها <bdi dir="ltr">{{ outlook.school_end|date:"Y-m-d" }}</bdi></div>{% endif %}
+          </div>
+          <div class="metric">
+            <span>اشتراكات المعلمين السارية</span>
+            <strong>{{ outlook.personal_count|intcomma }}</strong>
+            {% if outlook.personal_end %}<div class="help">آخرها <bdi dir="ltr">{{ outlook.personal_end|date:"Y-m-d" }}</bdi></div>{% endif %}
+          </div>
+          <div class="metric">
+            <span>مدفوعات معلّقة</span>
+            <strong>{{ outlook.pending_payment_count|intcomma }}</strong>
+            <div class="help">تفعيلها قد يؤخر الموعد</div>
+          </div>
+        </div>
+        <div class="help u-span-all"><a href="{% url 'reports:platform_school_exports' %}">تابع أي المدارس نزّلت نسختها</a> قبل إغلاق المنصة.</div>
+        {% if outlook.open_ended_personal_count %}<div class="help u-span-all">يوجد {{ outlook.open_ended_personal_count|intcomma }} من حسابات المعلمين على باقة بلا تاريخ انتهاء، ولا تدخل في حساب الموعد.</div>{% endif %}
+        {% if outlook.archive_addon_end and outlook.closing_date and outlook.archive_addon_end > outlook.closing_date %}<div class="help u-span-all">تمتد إضافة أرشفة مدفوعة حتى <bdi dir="ltr">{{ outlook.archive_addon_end|date:"Y-m-d" }}</bdi>، أي بعد آخر اشتراك.</div>{% endif %}
+        {% endwith %}
+        <div>
+          <p class="maintenance-label">{{ form.signups_closed.label }}</p>
+          <div class="help">لا تُسجَّل مدارس أو معلمون جدد، ولا تُضاف مدرسة أخرى بتجربة مجانية. تحل صفحة الإعلان محل الصفحة التعريفية.</div>
+        </div>
+        <div class="maintenance-control">
+          <label class="archive-switch" for="{{ form.signups_closed.id_for_label }}">
+            {{ form.signups_closed }}
+            <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+            <span class="switch-text" data-sales-switch-text>{% if form.signups_closed.value %}متوقف{% elif form.purchases_closed.value %}متوقف مع الشراء{% else %}مفتوح{% endif %}</span>
+          </label>
+          {% for e in form.signups_closed.errors %}<div class="error">{{ e }}</div>{% endfor %}
+        </div>
+        <div>
+          <p class="maintenance-label">{{ form.purchases_closed.label }}</p>
+          <div class="help">لا تجديد ولا ترقية ولا شراء إضافات، ويتوقف التسجيل الجديد معه. يُتاح لكل مدرسة تنزيل نسخة بياناتها ولو انتهى اشتراكها.</div>
+        </div>
+        <div class="maintenance-control">
+          <label class="archive-switch" for="{{ form.purchases_closed.id_for_label }}">
+            {{ form.purchases_closed }}
+            <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+            <span class="switch-text" data-sales-switch-text>{% if form.purchases_closed.value %}متوقف{% else %}مفتوح{% endif %}</span>
+          </label>
+          {% for e in form.purchases_closed.errors %}<div class="error">{{ e }}</div>{% endfor %}
+        </div>
+        <div class="field full u-span-all">
+          <label for="{{ form.sales_closed_message.id_for_label }}">{{ form.sales_closed_message.label }}</label>
+          {{ form.sales_closed_message }}
+          <div class="help">تظهر في صفحة الإعلان وصفحات الاشتراك. اتركها فارغة لاستخدام النص الافتراضي.</div>
+          {% for e in form.sales_closed_message.errors %}<div class="error">{{ e }}</div>{% endfor %}
         </div>
       </section>
 
@@ -846,6 +911,47 @@
       form.requestSubmit();
     });
   }
+})();
+</script>
+<script nonce="{{ CSP_NONCE }}" data-cfasync="false">
+/* إيقاف الاشتراكات: تحديث نص المفتاحين + تأكيد قبل الإيقاف */
+(function () {
+  const box = document.getElementById("salesStopBox");
+  if (!box) return;
+  const form = box.closest("form");
+  const inputs = Array.from(box.querySelectorAll('input[type="checkbox"]'));
+  const purchasesInput = document.getElementById("{{ form.purchases_closed.id_for_label }}");
+  const initial = inputs.map((input) => input.checked);
+
+  function render() {
+    inputs.forEach((input) => {
+      const text = input.closest(".archive-switch").querySelector("[data-sales-switch-text]");
+      if (!text) return;
+      if (input.checked) text.textContent = "متوقف";
+      else text.textContent = purchasesInput.checked ? "متوقف مع الشراء" : "مفتوح";
+    });
+    box.classList.toggle("is-enabled", inputs.some((input) => input.checked));
+  }
+  inputs.forEach((input) => input.addEventListener("change", render));
+  render();
+
+  form.addEventListener("submit", async function (e) {
+    const closing = inputs.some((input, index) => input.checked && !initial[index]);
+    if (e.defaultPrevented || !closing || form.dataset.salesStopConfirmed === "1") return;
+    e.preventDefault();
+    const purchases = purchasesInput.checked;
+    const ok = await window.rcConfirm({
+      message: purchases
+        ? "سيتوقف التسجيل والتجديد وشراء الإضافات لجميع المستخدمين فور الحفظ، وتستمر الاشتراكات السارية حتى نهاية مدتها."
+        : "سيتوقف تسجيل المدارس والمعلمين الجدد فور الحفظ، ويستمر التجديد للمشتركين الحاليين.",
+      type: "warning",
+      title: purchases ? "إيقاف التسجيل والتجديد" : "إيقاف التسجيل الجديد",
+      okText: "نعم، أوقف"
+    });
+    if (!ok) return;
+    form.dataset.salesStopConfirmed = "1";
+    form.requestSubmit();
+  });
 })();
 </script>
 <script nonce="{{ CSP_NONCE }}" data-cfasync="false">

@@ -11,6 +11,7 @@ from django.conf import settings
 
 from .ai_client import extract_output_text, responses_create, truncation_reason
 from .ai_errors import AI_SERVICE_PAUSED_MESSAGE, is_openai_spend_limit_error
+from .sales_policy import sales_state_for_display
 from .mansour_knowledge import (
     AUDIENCE_GENERAL,
     AUDIENCE_LABELS,
@@ -2116,7 +2117,16 @@ def _dynamic_context(
             "واعرض إعادة صياغة السؤال أو التحويل إلى دليل المستخدم والدعم.\n"
         )
     )
-    return f"""{confidence_line}
+    sales = sales_state_for_display()
+    sales_line = (
+        "\nقاعدة ملزمة تتقدم على كل ما بعدها: التسجيل الجديد متوقف"
+        + ("، والتجديد وشراء الإضافات متوقفان" if sales.purchases_closed else "")
+        + ". لا تدعُ أحدًا إلى التسجيل أو التجربة أو الشراء، ولا تعرض أسعارًا. "
+        f"الإعلان الرسمي: {sales.message}\n"
+        if sales.signups_closed
+        else ""
+    )
+    return f"""{confidence_line}{sales_line}
 مهمتك الحالية: {assistant_mode}
 
 من أمامك الآن:

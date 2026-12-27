@@ -18,14 +18,41 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db import IntegrityError, transaction
 from django.http import HttpRequest, HttpResponse
-from django.shortcuts import redirect, render
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_http_methods
 from django_ratelimit.decorators import ratelimit
 
-from ..models import ErasureRequest
+from ..export_batches import latest_batch
+from ..generated_exports import retry_export_part, start_teacher_export
+from ..models import (
+    Document,
+    ErasureRequest,
+    GeneratedExportJob,
+    Report,
+    School,
+    TeacherAchievementFile,
+)
 from ..data_rights_notifications import notify_erasure_received
 from ..services_data_rights import SECTIONS, build_personal_data_export, build_readable_sections
+from .export_jobs import generated_export_job_response
+
+
+def _schools_with_my_work(user) -> list[School]:
+    """كل مدرسة للمستخدم فيها تقرير أو ملف إنجاز أو وثيقة، ولو انتقل منها."""
+    owned = (
+        Report.objects.filter(teacher=user),
+        TeacherAchievementFile.objects.filter(teacher=user),
+        Document.objects.filter(owner=user),
+    )
+    school_ids = {
+        school_id
+        for queryset in owned
+        for school_id in queryset.order_by().values_list("school_id", flat=True).distinct()
+        if school_id
+    }
+    return list(School.objects.filter(pk__in=school_ids).order_by("name"))
 
 
 @login_required(login_url="reports:login")
@@ -44,6 +71,10 @@ def my_data(request: HttpRequest) -> HttpResponse:
             "active": "my_data",
             "erasure_request": open_request,
             "covered_sections_count": len(SECTIONS),
+            "file_schools": _schools_with_my_work(request.user),
+            "files_batch": latest_batch(
+                requested_by=request.user, kind=GeneratedExportJob.Kind.TEACHER_ZIP
+            ),
         },
     )
 
@@ -85,6 +116,47 @@ def my_data_readable(request: HttpRequest) -> HttpResponse:
     response["Cache-Control"] = "private, no-store"
     response["X-Robots-Tag"] = "noindex, nofollow"
     return response
+
+
+@login_required(login_url="reports:login")
+@ratelimit(key="user", rate="5/h", method="POST", block=True)
+@require_http_methods(["GET", "POST"])
+def my_data_files(request: HttpRequest) -> HttpResponse:
+    """تقارير المستخدم PDF مع صورها ووثائقه: يطلبها بـ POST وينزّلها بـ GET."""
+    page = f"{reverse('reports:my_data')}#myFiles"
+    if request.method == "GET":
+        job_id = request.GET.get("job")
+        if not job_id:
+            return redirect(page)
+        return generated_export_job_response(
+            request,
+            job_id=job_id,
+            fallback_url=page,
+            expected_kind=GeneratedExportJob.Kind.TEACHER_ZIP,
+        )
+    schools = _schools_with_my_work(request.user)
+    if not schools:
+        messages.info(request, "لا توجد لك تقارير أو ملفات محفوظة في مدرسة.")
+        return redirect(page)
+    _batch, created = start_teacher_export(teacher=request.user, schools=schools)
+    if created:
+        messages.info(request, "بدأ تجهيز ملفاتك. يمكنك مغادرة الصفحة والعودة إليها لاحقًا.")
+    return redirect(page)
+
+
+@login_required(login_url="reports:login")
+@ratelimit(key="user", rate="30/h", method="POST", block=True)
+@require_http_methods(["POST"])
+def my_data_file_retry(request: HttpRequest, pk: int) -> HttpResponse:
+    job = get_object_or_404(
+        GeneratedExportJob,
+        pk=pk,
+        requested_by=request.user,
+        kind=GeneratedExportJob.Kind.TEACHER_ZIP,
+    )
+    if retry_export_part(job):
+        messages.info(request, "أُعيد الملف إلى قائمة التجهيز.")
+    return redirect(f"{reverse('reports:my_data')}#myFiles")
 
 
 @login_required(login_url="reports:login")

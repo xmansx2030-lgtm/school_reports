@@ -8,9 +8,9 @@
     <div class="subx-hero__main">
       <span class="subx-eyebrow"><i class="fa-solid fa-user" aria-hidden="true"></i> اشتراك المعلم الفردي</span>
       <h1>إدارة الاشتراك</h1>
-      <p class="subx-hero__intro">تابع باقتك الشخصية وسعة التقارير والشواهد، واختر التجديد أو الباقة المناسبة. جميع الأعمال هنا تخص حسابك الشخصي.</p>
+      <p class="subx-hero__intro">تابع باقتك الشخصية وسعة التقارير والشواهد{% if not SALES.purchases_closed %}، واختر التجديد أو الباقة المناسبة{% endif %}. جميع الأعمال هنا تخص حسابك الشخصي.</p>
       <div class="subx-hero__meta"><span><i class="fa-solid fa-box-open" aria-hidden="true"></i> {{ subscription.plan.name|default:"لا توجد باقة" }}</span><span><i class="fa-solid fa-user-lock" aria-hidden="true"></i> مساحة شخصية مستقلة</span></div>
-      <nav class="subx-hero__actions" aria-label="روابط الاشتراك"><a class="subx-hero__button subx-hero__button--primary" href="#personalPlans"><i class="fa-solid fa-cart-plus" aria-hidden="true"></i> الباقات المتاحة</a><a class="subx-hero__button" href="#personalPayments"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i> سجل العمليات</a></nav>
+      <nav class="subx-hero__actions" aria-label="روابط الاشتراك">{% if SALES.purchases_closed %}<a class="subx-hero__button subx-hero__button--primary" href="{% url 'personal:years' %}"><i class="fa-solid fa-download" aria-hidden="true"></i> تنزيل أعمالي</a>{% else %}<a class="subx-hero__button subx-hero__button--primary" href="#personalPlans"><i class="fa-solid fa-cart-plus" aria-hidden="true"></i> الباقات المتاحة</a>{% endif %}<a class="subx-hero__button" href="#personalPayments"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i> سجل العمليات</a></nav>
     </div>
     <aside class="subx-gauge personal-billing__summary" aria-label="حالة الاشتراك"><i class="fa-solid fa-gem" aria-hidden="true"></i><strong>{{ subscription.plan.name|default:"اشتراك شخصي" }}</strong><span class="status-badge {% if subscription.is_current %}badge-active{% elif not subscription.is_active %}badge-warning{% else %}badge-expired{% endif %}">{% if subscription.is_current %}نشط{% elif not subscription.is_active %}بانتظار التفعيل{% else %}منتهي{% endif %}</span><small>{% if subscription.end_date %}ينتهي في {{ subscription.end_date|date:"Y-m-d" }}{% elif subscription.is_active %}باقة مستمرة{% else %}لم يبدأ الاشتراك بعد{% endif %}</small></aside>
   </header>
@@ -21,9 +21,15 @@
     <article class="subx-fact"><div class="subx-fact__icon"><i class="fa-solid fa-file-lines" aria-hidden="true"></i></div><div><div class="subx-fact__label">التقارير</div><div class="subx-fact__value">{{ report_count }} / {{ subscription.plan.max_reports }}</div><div class="subx-fact__hint">إنشاءات الاشتراك الحالي</div></div></article>
     <article class="subx-fact"><div class="subx-fact__icon"><i class="fa-solid fa-paperclip" aria-hidden="true"></i></div><div><div class="subx-fact__label">الشواهد</div><div class="subx-fact__value">{{ evidence_count }} / {{ subscription.plan.max_evidence }}</div><div class="subx-fact__hint">التخزين {{ storage_used_mb|floatformat:2 }} / {{ subscription.plan.storage_limit_mb }} م.ب</div></div></article>
   </section>
-  <div class="twq-alert twq-alert--info" role="note">حذف تقرير أو شاهد لا يعيد عدد الإنشاءات المتاح خلال الاشتراك الحالي. التجديد المبكر للباقة نفسها يمدد المدة دون تصفير العدد؛ يبدأ حد جديد عند انتهاء الاشتراك ثم تجديده، أو عند تغيير الباقة. تُحرَّر مساحة التخزين بعد حذف الملف.</div>
+  <div class="twq-alert twq-alert--info" role="note">حذف تقرير أو شاهد لا يعيد عدد الإنشاءات المتاح خلال الاشتراك الحالي. {% if not SALES.purchases_closed %}التجديد المبكر للباقة نفسها يمدد المدة دون تصفير العدد؛ يبدأ حد جديد عند انتهاء الاشتراك ثم تجديده، أو عند تغيير الباقة.{% endif %} تُحرَّر مساحة التخزين بعد حذف الملف.</div>
 
   {% include "personal/_assistant_access.html" %}
+  {% if SALES.purchases_closed %}
+  <section class="subx-panel" id="personalPlans" aria-labelledby="personalPlansTitle" data-sales-closed>
+    <div class="subx-panel__head"><div class="subx-panel__icon"><i class="fa-solid fa-store-slash" aria-hidden="true"></i></div><div class="subx-panel__title"><h2 id="personalPlansTitle">التجديد والاشتراك متوقفان</h2><p>{{ SALES.message|linebreaksbr }}</p></div></div>
+    <div class="subx-panel__body"><p>نزّل أعمال كل سنة من صفحة سنواتك واحفظها على جهازك قبل إغلاق المنصة.</p><a class="twq-btn twq-btn--primary" href="{% url 'personal:years' %}"><i class="fa-solid fa-download" aria-hidden="true"></i> تنزيل أعمالي</a></div>
+  </section>
+  {% else %}
   <section class="subx-panel" id="personalPlans" aria-labelledby="personalPlansTitle">
     <div class="subx-panel__head"><div class="subx-panel__icon"><i class="fa-solid fa-gem" aria-hidden="true"></i></div><div class="subx-panel__title"><h2 id="personalPlansTitle">الباقات المتاحة</h2><p>اختر الباقة التي تناسب حجم أعمالك الشخصية.</p></div></div>
     <div class="subx-panel__body"><div class="personal-billing__plans">
@@ -32,6 +38,7 @@
       {% empty %}<div class="twq-empty twq-empty--local"><h3 class="twq-empty__title">لا توجد باقات متاحة حاليًا</h3></div>{% endfor %}
     </div>{% if not moyasar_enabled %}<div class="twq-alert twq-alert--warning" role="status"><i class="fa-solid fa-circle-info" aria-hidden="true"></i><span>الدفع الإلكتروني غير متاح حاليًا. لن يُنشأ طلب دفع حتى تفعيل الخدمة.</span></div>{% endif %}</div>
   </section>
+  {% endif %}
 
   <section class="subx-panel" id="personalPayments" aria-labelledby="personalPaymentsTitle">
     <div class="subx-panel__head"><div class="subx-panel__icon"><i class="fa-solid fa-receipt" aria-hidden="true"></i></div><div class="subx-panel__title"><h2 id="personalPaymentsTitle">سجل عمليات الدفع</h2><p>آخر عمليات الاشتراك وفواتيرك المؤكدة.</p></div></div>

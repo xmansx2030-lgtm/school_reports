@@ -41,6 +41,7 @@ from ..flexible_pricing import (
     serialize_flexible_pricing_catalog,
 )
 from ..pricing import SUBSCRIPTION_ADDON_NOTES, SUBSCRIPTION_INCLUDED_FEATURES
+from ..sales_policy import purchases_closed, sales_state
 from ..moyasar_gateway import (
     MoyasarGatewayError,
     create_invoice as create_moyasar_invoice,
@@ -68,6 +69,7 @@ from .billing_core import (
     _PaymentActor,
     _requested_school_id,
     _resolve_payment_actor,
+    _purchases_closed_redirect,
     _subscription_redirect,
     _ACTING_SCHOOL_SESSION_KEY,
     _remember_acting_school,
@@ -365,6 +367,8 @@ def payment_create(request):
     )
 
     if request.method == 'POST':
+        if purchases_closed():
+            return _purchases_closed_redirect(request, membership)
         # ✅ مسار الدفع الموحّد: تجميع كل العناصر المختارة في إيصال واحد
         if (request.POST.get("unified") or "").strip() == "1":
             return _create_unified_payment(request, membership, subscription)
@@ -580,6 +584,9 @@ def discount_code_check(request):
         return JsonResponse(
             {"ok": False, "message": "هذه الخدمة مخصصة لإدارة المدرسة."}, status=403
         )
+    state = sales_state()
+    if state.purchases_closed:
+        return JsonResponse({"ok": False, "message": state.message})
 
     try:
         code = find_usable_code(request.POST.get("discount_code") or "", actor.school)

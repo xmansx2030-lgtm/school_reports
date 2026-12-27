@@ -5,6 +5,7 @@
 {% block head %}
   {{ block.super }}
   <link rel="stylesheet" href="{% static 'css/my-data.css' %}?v=20260909.1">
+  <link rel="stylesheet" href="{% static 'css/export-batch.css' %}?v=20261227.1">
 {% endblock %}
 
 {% block content %}
@@ -46,9 +47,30 @@
     </article>
   </section>
 
+  {% if file_schools or files_batch %}
+  <section class="dr-erasure dr-files" id="myFiles" aria-labelledby="myFilesTitle">
+    <header class="dr-section-head">
+      <div>
+        <h2 id="myFilesTitle">تقاريري وملفاتي</h2>
+        <p>ملف ZIP يضم تقاريرك بصيغة PDF مع صورها الأصلية، وملفات إنجازك وشواهدها، والوثائق التي رفعتها، من كل السنوات{% if file_schools|length > 1 %} وكل المدارس التي عملت فيها{% endif %}.</p>
+      </div>
+    </header>
+    {% if files_batch %}
+      {% url 'reports:my_data_files' as files_url %}
+      {% include "reports/partials/export_batch.html" with batch=files_batch download_url=files_url retry_url_name="reports:my_data_file_retry" %}
+      {% if files_batch.is_building %}<a class="export-batch__refresh" href="{% url 'reports:my_data' %}?refresh=1#myFiles">تحديث الحالة</a>{% endif %}
+    {% endif %}
+    {% if file_schools and not files_batch.is_building %}
+    <form method="post" action="{% url 'reports:my_data_files' %}">{% csrf_token %}
+      <button type="submit" class="dr-action {% if files_batch.has_files %}dr-action--outline{% else %}dr-action--solid{% endif %}"><i class="fa-solid fa-file-zipper" aria-hidden="true"></i> {% if files_batch %}تجهيز نسخة جديدة{% else %}تجهيز ملفاتي{% endif %}</button>
+    </form>
+    {% endif %}
+  </section>
+  {% endif %}
+
   <aside class="dr-safety" aria-labelledby="safetyTitle">
     <div class="dr-safety__icon"><i class="fa-solid fa-key" aria-hidden="true"></i></div>
-    <div><h2 id="safetyTitle">ما نستبعده لحمايتك</h2><p>لا تتضمن النسخة كلمة المرور، أسرار المصادقة الثنائية، مفاتيح المرور، أو مفاتيح إشعارات جهازك. وتظهر الملفات المرفوعة كمراجع وأحجام، لا كحزمة تنزيل ضخمة.</p></div>
+    <div><h2 id="safetyTitle">ما نستبعده لحمايتك</h2><p>لا تتضمن النسخة كلمة المرور، أسرار المصادقة الثنائية، مفاتيح المرور، أو مفاتيح إشعارات جهازك. وتذكر النسختان المقروءة والتقنية أسماء الملفات المرفوعة وأحجامها فقط{% if file_schools %}؛ نزّل الملفات نفسها من «تقاريري وملفاتي»{% endif %}.</p></div>
   </aside>
 
   <section class="dr-erasure" aria-labelledby="erasureHeading">

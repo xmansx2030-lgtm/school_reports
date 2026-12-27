@@ -538,6 +538,7 @@
 {% block content %}
 <div class="pfsubs id-root" dir="rtl">
 
+  {% include "reports/partials/sales_owner_notice.html" %}
   {# ═══ الترويسة ═════════════════════════════════════════════════ #}
   <header class="pfsubs-hero" aria-labelledby="subscriptionsTitle">
     <div class="pfsubs-hero__copy">
@@ -557,6 +558,9 @@
         </a>
         <a href="{% url 'reports:platform_archive_addons_list' %}" class="pfsubs-hero__button">
           <i class="fa-solid fa-box-archive" aria-hidden="true"></i> إضافات الأرشيف
+        </a>
+        <a href="{% url 'reports:platform_school_exports' %}" class="pfsubs-hero__button">
+          <i class="fa-solid fa-download" aria-hidden="true"></i> نسخ المدارس
         </a>
         <a href="{% url 'reports:platform_admin_dashboard' %}" class="pfsubs-hero__button">
           <i class="fa-solid fa-arrow-right" aria-hidden="true"></i> لوحة المنصة

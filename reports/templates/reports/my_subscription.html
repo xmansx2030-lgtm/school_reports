@@ -50,8 +50,12 @@
       <span class="subx-eyebrow"><i class="fa-solid fa-school" aria-hidden="true"></i> {{ school.name }}</span>
       <h1>إدارة الاشتراك والخدمات</h1>
       <p class="subx-hero__intro">
+        {% if SALES.purchases_closed %}
+        تابع مدة اشتراك المدرسة وحالة خدماتها وسجل عملياتها.
+        {% else %}
         كل ما تدفع مقابله في مكان واحد: تجديد المنصة، والأرشيف السنوي، ومساحتا العمل والأرشفة.
         كل بند مستقل بسعره وحالته — تختار ما تحتاجه فقط، ويظهر الإجمالي قبل الدفع.
+        {% endif %}
       </p>
 
       <div class="subx-hero__meta">
@@ -61,9 +65,15 @@
       </div>
 
       <nav class="subx-hero__actions" aria-label="روابط سريعة">
+        {% if not SALES.purchases_closed %}
         <a class="subx-hero__button subx-hero__button--primary" href="#archiveOrder">
           <i class="fa-solid fa-cart-plus" aria-hidden="true"></i> ابدأ طلب الخدمات
         </a>
+        {% elif not acting_on_behalf %}
+        <a class="subx-hero__button subx-hero__button--primary" href="{% url 'reports:school_data_export' %}">
+          <i class="fa-solid fa-download" aria-hidden="true"></i> تنزيل بيانات المدرسة
+        </a>
+        {% endif %}
         {% if acting_on_behalf %}
           <a class="subx-hero__button" href="{% url 'reports:group_school_detail' school.pk %}">
             <i class="fa-solid fa-arrow-right" aria-hidden="true"></i> ملف المدرسة
@@ -115,6 +125,7 @@
     </aside>
   </header>
 
+  {% if not SALES.purchases_closed %}
   <nav class="subx-journey" aria-label="خطوات إدارة الاشتراك">
     <a class="subx-journey__step" href="#archiveOrder">
       <span class="subx-journey__number">1</span>
@@ -132,9 +143,12 @@
       <i class="fa-solid fa-arrow-left subx-journey__arrow" aria-hidden="true"></i>
     </a>
   </nav>
+  {% endif %}
 
   {# ═══ تنبيه الحالة ═══════════════════════════════════════════════ #}
-  {% if not subscription or subscription.is_expired or subscription.is_cancelled %}
+  {% if SALES.purchases_closed %}
+    {# بديل التنبيهين أدناه: كلاهما يدعو إلى تجديد لم يعد متاحًا، ولوحة الإيقاف تشرح الحالة. #}
+  {% elif not subscription or subscription.is_expired or subscription.is_cancelled %}
     <div class="subx-alert is-danger" role="status">
       <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
       <div class="subx-alert__body">
@@ -201,6 +215,30 @@
   </section>
 
   {# ═══ بناء الطلب ═════════════════════════════════════════════════ #}
+  {% if SALES.purchases_closed %}
+  <section class="subx-panel" id="archiveOrder" data-sales-closed>
+    <div class="subx-panel__head">
+      <div class="subx-panel__icon"><i class="fa-solid fa-store-slash" aria-hidden="true"></i></div>
+      <div class="subx-panel__title">
+        <h2>التجديد والشراء متوقفان</h2>
+        <p>{{ SALES.message|linebreaksbr }}</p>
+      </div>
+    </div>
+    <div class="subx-panel__body">
+      {% if subscription and not subscription.is_expired and not subscription.is_cancelled %}
+        <p>يستمر اشتراك المدرسة حتى {{ subscription.end_date|hijri }} هـ (<span dir="ltr">{{ subscription.end_date|date:"Y-m-d" }}</span>).</p>
+      {% else %}
+        <p>لا يوجد اشتراك سارٍ للمدرسة، وتبقى نسخة بياناتها متاحة للتنزيل.</p>
+      {% endif %}
+      {% if acting_on_behalf %}
+        <p>يستطيع {{ SCHOOL_MANAGER_LABEL|default:"مدير المدرسة" }} تنزيل نسخة كاملة من بيانات المدرسة من حسابه.</p>
+      {% else %}
+        <p>نزّل نسخة كاملة من بيانات المدرسة واحفظها على جهازك قبل إغلاق المنصة.</p>
+        <a class="twq-btn twq-btn--primary" href="{% url 'reports:school_data_export' %}"><i class="fa-solid fa-download" aria-hidden="true"></i> تنزيل بيانات المدرسة</a>
+      {% endif %}
+    </div>
+  </section>
+  {% else %}
   <section class="subx-panel" id="archiveOrder">
     <div class="subx-panel__head">
       <div class="subx-panel__icon"><i class="fa-solid fa-gem" aria-hidden="true"></i></div>
@@ -896,6 +934,7 @@
       </form>
     </div>
   </section>
+  {% endif %}
 
   {# ═══ حالة الأرشفة والتخزين ═════════════════════════════════════ #}
   <section class="subx-panel">
@@ -1060,6 +1099,7 @@
   </section>
 </div>
 
+{% if not SALES.purchases_closed %}
 <div class="mobile-checkout-bar" id="mobileCheckoutBar" aria-label="ملخص الطلب السريع">
   <div class="mobile-checkout-summary">
     <span id="mobileSelectedCount">0 خدمات</span>
@@ -1069,6 +1109,7 @@
     <span>اختر خدمة أولًا</span>
   </button>
 </div>
+{% endif %}
 
 {% endblock %}
 

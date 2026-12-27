@@ -440,6 +440,26 @@ class PlatformSettings(models.Model):
             "استهلاك رصيد، والفحص الذكي يستهلك محاولة من رصيد المستخدم اليومي."
         ),
     )
+    signups_closed = models.BooleanField(
+        "إيقاف التسجيل الجديد",
+        default=False,
+        help_text="يمنع تسجيل مدارس ومعلمين جدد وإضافة مدرسة أخرى بتجربة مجانية.",
+    )
+    purchases_closed = models.BooleanField(
+        "إيقاف التجديد والشراء",
+        default=False,
+        help_text=(
+            "يمنع التجديد والترقية وشراء الإضافات، ويوقف التسجيل الجديد معه. "
+            "الاشتراكات السارية تكمل مدتها."
+        ),
+    )
+    sales_closed_message = models.TextField(
+        "رسالة إيقاف الاشتراكات",
+        blank=True,
+        default="",
+        max_length=600,
+        help_text="تظهر للزوار والمشتركين عند الإيقاف. اتركها فارغة لاستخدام النص الافتراضي.",
+    )
 
     updated_by = models.ForeignKey(
         Teacher,

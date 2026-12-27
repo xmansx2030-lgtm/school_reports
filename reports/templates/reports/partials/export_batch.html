@@ -1,0 +1,32 @@
+{% load humanize hijri_tags %}
+{# batch, download_url, retry_url_name #}
+<div class="export-batch">
+  <p class="export-batch__summary" role="status">
+    {% if batch.is_building %}جُهّز {{ batch.ready_count }} من {{ batch.total }}. يستمر التجهيز إن غادرت الصفحة.
+    {% elif batch.failed_count %}تعذر تجهيز {{ batch.failed_count }} من {{ batch.total }}. أعد تجهيزها لتكتمل نسختك.
+    {% elif not batch.has_files %}انتهت مدة هذه النسخة. جهّز نسخة جديدة.
+    {% elif batch.total > 1 %}النسخة جاهزة في {{ batch.total }} ملفات. نزّلها كلها لتكتمل نسختك.
+    {% else %}النسخة جاهزة.{% endif %}
+    {% if batch.has_files and batch.expires_at %}الملفات متاحة حتى {{ batch.expires_at|hijri }}.{% endif %}
+  </p>
+  <ul class="export-batch__parts">
+    {% for part in batch.parts %}
+    <li>
+      <div class="export-batch__name">
+        <strong>{{ part.part_title }}</strong>
+        <small>{% if part.status == 'ready' %}{{ part.size_bytes|filesizeformat }}{% if part.issue_count %} · ملفات تعذر تضمينها: {{ part.issue_count|intcomma }} (أسماؤها في تقرير الاكتمال){% endif %}
+          {% elif part.status == 'failed' %}تعذر التجهيز. أعد المحاولة، وإن تكرر الفشل فتواصل مع الدعم.
+          {% elif part.status == 'running' %}قيد التجهيز
+          {% elif part.status == 'queued' %}ينتظر دوره
+          {% else %}انتهت مدته{% endif %}</small>
+      </div>
+      {% if part.status == 'ready' and batch.has_files %}
+        {% if part.downloaded_at %}<span class="twq-status" data-status="success">نُزّل</span>{% endif %}
+        <a class="twq-btn {% if part.downloaded_at %}twq-btn--secondary{% else %}twq-btn--primary{% endif %}" href="{{ download_url }}?job={{ part.pk }}" aria-label="تنزيل {{ part.part_title }}"><i class="fa-solid fa-download" aria-hidden="true"></i> تنزيل</a>
+      {% elif part.status == 'failed' %}
+        <form method="post" action="{% url retry_url_name part.pk %}">{% csrf_token %}<button class="twq-btn twq-btn--secondary" type="submit" aria-label="إعادة تجهيز {{ part.part_title }}">إعادة التجهيز</button></form>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+</div>

@@ -162,6 +162,11 @@
         <i class="fa-solid fa-clock" aria-hidden="true"></i>
         <div><strong>طلب الأرشفة قيد المراجعة.</strong><br>لن تحتاج إلى رفع طلب جديد. ستتمكن من إنشاء النسخ فور اعتماد الطلب.</div>
       </div>
+    {% elif SALES.purchases_closed %}
+      <div class="ar-alert ar-alert--warn">
+        <i class="fa-solid fa-store-slash" aria-hidden="true"></i>
+        <div><strong>تفعيل الأرشفة السنوية غير متاح.</strong> نزّل بدلًا منها <a href="{% url 'reports:school_data_export' %}">نسخة كاملة من بيانات المدرسة</a> لجميع السنوات.</div>
+      </div>
     {% else %}
       <section class="ar-upsell" aria-labelledby="activateArchiveTitle">
         <div>
@@ -188,7 +193,7 @@
       <div>
         <strong>تبقى {{ archive_addon.days_remaining }} يومًا على انتهاء الأرشفة.</strong>
         النسخ المحفوظة ستبقى، لكن إنشاء نسخ جديدة سيتوقف بعد الانتهاء.
-        {% if can_manage_archive %}<a href="{% url 'reports:my_subscription' %}#archiveOrder">جدّد الآن</a>{% endif %}
+        {% if can_manage_archive and not SALES.purchases_closed %}<a href="{% url 'reports:my_subscription' %}#archiveOrder">جدّد الآن</a>{% endif %}
       </div>
     </div>
   {% endif %}
@@ -206,7 +211,7 @@
         <div class="ar-storage-foot">
           {% if storage_overview.is_unlimited %}<span>السعة غير محدودة</span>{% else %}<span>{{ pct }}% مستخدم · المتبقي {{ storage_overview.remaining_label }}</span>{% endif %}
           <span>يشمل التقارير والإنجاز والأداء القيادي والوثائق والتذاكر والتعاميم والإشعارات. النسخ السنوية لها مساحتها المستقلة أدناه.</span>
-          {% if can_manage_archive %}
+          {% if can_manage_archive and not SALES.purchases_closed %}
             {% comment %} البند الصحيح لا الصفحة فحسب: زر «زيادة المساحة» تحت بطاقة العمل
                يجب أن يفتح توسعة العمل، لا توسعة الأرشفة. {% endcomment %}
             <a class="ar-btn" href="{% url 'reports:my_subscription' %}#storageService"><i class="fa-solid fa-plus" aria-hidden="true"></i> زيادة مساحة العمل</a>
@@ -244,7 +249,7 @@
       <p class="ar-storage-note">
         <i class="fa-solid fa-circle-info" aria-hidden="true"></i>
         الأرشيف السنوي خدمة مستقلة لها مساحتها الخاصة، منفصلة عن مساحة عمل المدرسة.
-        فعّلها من صفحة اشتراك المدرسة لتحفظ نسخة ثابتة لكل سنة دراسية.
+        {% if not SALES.purchases_closed %}فعّلها من صفحة اشتراك المدرسة لتحفظ نسخة ثابتة لكل سنة دراسية.{% endif %}
       </p>
     </section>
   {% elif archive_overview %}
@@ -261,7 +266,7 @@
           {% else %}
             <span>{{ apct }}% مستخدم · المتبقي {{ archive_overview.remaining_label }}</span>
           {% endif %}
-          {% if can_manage_archive %}
+          {% if can_manage_archive and not SALES.purchases_closed %}
             <a class="ar-btn" href="{% url 'reports:my_subscription' %}#archiveSpaceService"><i class="fa-solid fa-plus" aria-hidden="true"></i> زيادة مساحة الأرشفة</a>
           {% endif %}
         </div>
@@ -272,7 +277,7 @@
         </p>
       </section>
       {% if not archive_overview.is_unlimited and apct >= 90 %}
-        <div class="ar-alert ar-alert--warn"><i class="fa-solid fa-box-archive" aria-hidden="true"></i><div><strong>مساحة النسخ السنوية قاربت الامتلاء.</strong> نزّل نسخة سنة سابقة على جهازك ثم احذفها من المنصة لتحرير المساحة، أو <a href="{% url 'reports:my_subscription' %}#archiveSpaceService">اطلب مساحة أرشفة إضافية</a>.</div></div>
+        <div class="ar-alert ar-alert--warn"><i class="fa-solid fa-box-archive" aria-hidden="true"></i><div><strong>مساحة النسخ السنوية قاربت الامتلاء.</strong> نزّل نسخة سنة سابقة على جهازك ثم احذفها من المنصة لتحرير المساحة{% if not SALES.purchases_closed %}، أو <a href="{% url 'reports:my_subscription' %}#archiveSpaceService">اطلب مساحة أرشفة إضافية</a>{% endif %}.</div></div>
       {% endif %}
     {% endwith %}
   {% endif %}

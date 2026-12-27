@@ -4,12 +4,14 @@ import logging
 
 from django.conf import settings
 from django.contrib import messages
-from django.http import FileResponse, Http404, HttpResponse
+from django.db.models import Q
+from django.http import Http404, HttpResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django_ratelimit.core import is_ratelimited
 
+from ..direct_download import private_download_response
 from ..models import GeneratedExportJob
 
 logger = logging.getLogger(__name__)
@@ -31,12 +33,15 @@ def export_creation_is_limited(request, *, group: str, rate: str) -> bool:
 
 def generated_export_job_response(
     request, *, job_id, fallback_url: str, expected_school=None, expected_kind=None,
+    expected_workspace=None, base_template: str = "base.html",
 ) -> HttpResponse:
     """Authorised status/download response reused by existing export URLs."""
     try:
+        # نسخة المدرسة لإدارتها لا لمن طلبها: يتسلّمها المدير الجديد إن تغيّر
+        # المدير، وصلاحيته على المدرسة تُفحص أدناه.
         job = GeneratedExportJob.objects.select_related("archive", "school").get(
+            Q(requested_by=request.user) | Q(kind=GeneratedExportJob.Kind.SCHOOL_ZIP),
             pk=int(job_id),
-            requested_by=request.user,
         )
     except (GeneratedExportJob.DoesNotExist, TypeError, ValueError):
         raise Http404("مهمة التصدير غير موجودة") from None
@@ -44,6 +49,12 @@ def generated_export_job_response(
     if (
         (expected_school is not None and job.school_id != expected_school.pk)
         or (expected_kind is not None and job.kind != expected_kind)
+    ):
+        raise Http404("مهمة التصدير غير موجودة")
+
+    if job.kind == GeneratedExportJob.Kind.PERSONAL_YEAR_ZIP and (
+        expected_workspace is None
+        or (job.parameters or {}).get("workspace") != expected_workspace.pk
     ):
         raise Http404("مهمة التصدير غير موجودة")
 
@@ -81,19 +92,23 @@ def generated_export_job_response(
             )
         if getattr(job.artifact_file, "name", ""):
             try:
-                job.artifact_file.open("rb")
-                response = FileResponse(
+                response = private_download_response(
                     job.artifact_file,
-                    as_attachment=True,
                     filename=job.filename or "export.zip",
                     content_type=job.content_type or "application/zip",
                 )
-                response["Cache-Control"] = "private, no-store"
-                return response
             except Exception:
                 logger.exception("Generated export download failed job=%s", job.pk)
                 messages.error(request, "تعذر فتح الملف الجاهز. أعد إنشاء التصدير.")
                 return redirect(fallback_url)
+            GeneratedExportJob.objects.filter(pk=job.pk, downloaded_at__isnull=True).update(
+                downloaded_at=timezone.now()
+            )
+            logger.info(
+                "Generated export downloaded job=%s kind=%s user_id=%s",
+                job.pk, job.kind, request.user.pk,
+            )
+            return response
 
     if job.status in {GeneratedExportJob.Status.FAILED, GeneratedExportJob.Status.EXPIRED}:
         message = (
@@ -105,7 +120,11 @@ def generated_export_job_response(
         return redirect(fallback_url)
 
     now = timezone.now()
-    waiting_seconds = max(0, int((now - job.created_at).total_seconds()))
+    is_waiting_turn = bool(
+        job.batch and job.status == GeneratedExportJob.Status.QUEUED and job.dispatched_at is None
+    )
+    waiting_since = job.dispatched_at or job.created_at
+    waiting_seconds = max(0, int((now - waiting_since).total_seconds()))
     stale_after = max(
         30,
         int(getattr(settings, "GENERATED_EXPORT_QUEUE_STALE_SECONDS", 120) or 120),
@@ -124,8 +143,11 @@ def generated_export_job_response(
             "waiting_seconds": waiting_seconds,
             "is_delayed": (
                 job.status == GeneratedExportJob.Status.QUEUED
+                and not is_waiting_turn
                 and waiting_seconds >= stale_after
             ),
+            "is_waiting_turn": is_waiting_turn,
+            "base_template": base_template,
             "recovery_enqueued": recovery_enqueued,
         },
         status=202,

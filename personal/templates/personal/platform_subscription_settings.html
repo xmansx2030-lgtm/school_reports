@@ -4,6 +4,7 @@
 {% block head %}<link rel="stylesheet" href="{% static 'css/personal-platform.css' %}?v=20261002.1">{% endblock %}
 {% block content %}
 <div class="twq-page teacher-plans">
+  {% include "reports/partials/sales_owner_notice.html" %}
   <header class="twq-page-header">
     <div class="twq-page-header__heading"><p class="twq-page-header__eyebrow">إدارة المنصة · تهيئة الاشتراك الفردي</p><h1 class="twq-page-header__title">اشتراك {{ workspace.owner.name }}</h1><p class="twq-page-header__lead">اضبط الباقة وحالة الاستخدام ومدة الاشتراك لهذا الحساب.</p></div>
     <div class="twq-page-header__aside"><a class="twq-btn twq-btn--secondary" href="{% url 'personal:platform_subscriber_detail' workspace.pk %}">العودة لتفاصيل الحساب</a></div>

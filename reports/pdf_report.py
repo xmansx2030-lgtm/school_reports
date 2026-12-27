@@ -643,7 +643,6 @@ def generate_report_pdf(*, request, report) -> Tuple[bytes, str]:
     - WeasyPrint يطبّق أنماط ``@media print`` فيخفي شريط الأدوات والتعليقات تلقائيًا.
     """
     context = build_report_print_context(report)
-    html = render_to_string("reports/report_print.html", context)
 
     base_url = None
     try:
@@ -654,6 +653,8 @@ def generate_report_pdf(*, request, report) -> Tuple[bytes, str]:
     if prefer_reportlab_for_official_arabic():
         pdf_bytes = _generate_report_pdf_fallback(report, context=context)
     else:
+        # تحمل الصفحة صور التقرير مرمّزة، فلا تُبنى إلا لمن يستعملها.
+        html = render_to_string("reports/report_print.html", context)
         try:
             pdf_bytes = _generate_report_pdf_weasy(html=html, base_url=base_url)
         except Exception as exc:

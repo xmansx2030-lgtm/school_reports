@@ -13,6 +13,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from reports.email_branding import platform_url, render_branded_email
+from reports.sales_policy import purchases_closed
 
 from .billing import generate_personal_invoice_pdf
 from .models import PersonalNotice, PersonalNoticeRecipient, PersonalPayment, PersonalSubscription
@@ -47,7 +48,8 @@ def check_personal_subscription_expiry_task() -> dict:
         )
         .select_related("workspace__owner", "plan")
     )
-    billing_url = platform_url(reverse("personal:billing"))
+    sales_closed = purchases_closed()
+    action_url = platform_url(reverse("personal:years" if sales_closed else "personal:billing"))
     for subscription in subscriptions.iterator():
         summary["subscriptions_checked"] += 1
         days_left = (subscription.end_date - today).days
@@ -65,9 +67,10 @@ def check_personal_subscription_expiry_task() -> dict:
             summary["skipped_duplicate"] += 1
             continue
 
-        message = (
-            f"باقة {subscription.plan.name} الشخصية تنتهي في {subscription.end_date:%Y-%m-%d}. "
-            "افتح صفحة الاشتراك لتجديدها قبل توقف إنشاء أعمال جديدة في مساحتك الشخصية."
+        message = f"باقة {subscription.plan.name} الشخصية تنتهي في {subscription.end_date:%Y-%m-%d}. " + (
+            "التجديد غير متاح تمهيدًا لإغلاق المنصة. نزّل أعمالك من صفحة سنواتك واحفظها على جهازك."
+            if sales_closed
+            else "افتح صفحة الاشتراك لتجديدها قبل توقف إنشاء أعمال جديدة في مساحتك الشخصية."
         )
         with transaction.atomic():
             notice = PersonalNotice.objects.create(title=title, message=message)
@@ -83,19 +86,25 @@ def check_personal_subscription_expiry_task() -> dict:
                     email_eyebrow=f"اشتراك {owner.personal_teacher_label} الشخصي",
                     email_preheader=message,
                     email_tone="warning",
-                    action_url=billing_url,
-                    action_label="إدارة الاشتراك والتجديد",
+                    action_url=action_url,
+                    action_label="تنزيل أعمالي" if sales_closed else "إدارة الاشتراك والتجديد",
                     meta_items=[
                         {"label": "الباقة", "value": subscription.plan.name},
                         {"label": "تاريخ الانتهاء", "value": subscription.end_date.isoformat()},
                         {"label": "المدة المتبقية", "value": f"{days_left} {day_word}"},
                     ],
-                    notice_title="حافظ على استمرارية مساحتك الشخصية",
-                    notice_text="أكمل التجديد قبل تاريخ الانتهاء لتواصل إنشاء التقارير والشواهد.",
+                    notice_title=(
+                        "التجديد غير متاح" if sales_closed else "حافظ على استمرارية مساحتك الشخصية"
+                    ),
+                    notice_text=(
+                        "أوقفت المنصة التجديد تمهيدًا لإغلاقها. نزّل أعمالك واحفظها على جهازك."
+                        if sales_closed
+                        else "أكمل التجديد قبل تاريخ الانتهاء لتواصل إنشاء التقارير والشواهد."
+                    ),
                 )
                 email = EmailMultiAlternatives(
                     subject=f"{title} | منصة توثيق",
-                    body=f"مرحبًا {owner.name}،\n{message}\n{billing_url}",
+                    body=f"مرحبًا {owner.name}،\n{message}\n{action_url}",
                     from_email=(getattr(settings, "DEFAULT_FROM_EMAIL", "") or "no-reply@tawtheeq-ksa.com").strip(),
                     to=[owner.email],
                 )

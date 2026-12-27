@@ -28,10 +28,14 @@ from ..models import (
     SchoolConversionOutreach,
 )
 from ..model_parts.schools import normalize_sa_mobile_identity
+from ..sales_policy import purchases_closed
 from ..resend_email import ResendError, send_platform_email
 from ..utils import create_system_notification
 from ..view_access import platform_superuser_required
 from personal.models import PersonalSubscription
+
+
+OUTREACH_CLOSED_MESSAGE = "التجديد والشراء متوقفان، فلا تُنشأ عروض اشتراك ولا تُرسل."
 
 
 def _contact_links(*, phone, email, whatsapp_text="", email_subject="", email_body=""):
@@ -240,6 +244,9 @@ def platform_conversion_school(request, pk):
 @platform_superuser_required
 def platform_conversion_generate(request, pk):
     school = get_object_or_404(School.objects.select_related("subscription__plan"), pk=pk)
+    if purchases_closed():
+        messages.error(request, OUTREACH_CLOSED_MESSAGE)
+        return redirect("reports:platform_conversion_school", pk=school.pk)
     form = ConversionDraftForm(request.POST)
     if not form.is_valid():
         messages.error(request, "تعذر إنشاء المسودة. راجع الهدف والنبرة ثم حاول مجددًا.")
@@ -297,6 +304,9 @@ def platform_conversion_generate(request, pk):
 @platform_superuser_required
 def platform_conversion_send(request, pk, outreach_pk):
     school = get_object_or_404(School, pk=pk)
+    if purchases_closed():
+        messages.error(request, OUTREACH_CLOSED_MESSAGE)
+        return redirect("reports:platform_conversion_school", pk=school.pk)
     with transaction.atomic():
         outreach = get_object_or_404(
             SchoolConversionOutreach.objects.select_for_update(),

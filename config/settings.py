@@ -841,6 +841,7 @@ TEMPLATES = [
                 "reports.context_processors.csp",
                 "reports.context_processors.seo",
                 "reports.context_processors.payment_gateways",
+                "reports.context_processors.sales_policy",
             ],
         },
     },
@@ -1214,8 +1215,28 @@ HEAVY_EXPORT_ASYNC_ENABLED = _env_bool(
 )
 PDF_OFFLOAD_ENABLED = _env_bool("PDF_OFFLOAD_ENABLED", True)
 PDF_OFFLOAD_TIMEOUT_SECONDS = float(os.getenv("PDF_OFFLOAD_TIMEOUT_SECONDS", "45") or "45")
-GENERATED_EXPORT_RETENTION_HOURS = max(
-    1, int(os.getenv("GENERATED_EXPORT_RETENTION_HOURS", "6") or "6")
+# أسبوع لا ساعات: قد يطلب المدير النسخة مساء الخميس ويعود إليها يوم الأحد.
+GENERATED_EXPORT_RETENTION_DAYS = max(
+    1, int(os.getenv("GENERATED_EXPORT_RETENTION_DAYS", "7") or "7")
+)
+# قرص التجهيز في عمّال Celery. ‏``/tmp`` هناك ذاكرةٌ سعتها 128 ميجابايت، فكل
+# نسخة أكبر منها كانت تفشل. ويُستعمل القرص نفسه لقراءة الملفات الكبيرة من R2.
+EXPORT_TEMP_DIR = (os.getenv("EXPORT_TEMP_DIR") or "").strip()
+# يشارك هذا القرص قاعدةَ البيانات، فيتوقف التجهيز قبل أن يملأه.
+EXPORT_MIN_FREE_DISK_MB = max(256, int(os.getenv("EXPORT_MIN_FREE_DISK_MB", "2048") or "2048"))
+if EXPORT_TEMP_DIR and os.path.isdir(EXPORT_TEMP_DIR):
+    FILE_UPLOAD_TEMP_DIR = EXPORT_TEMP_DIR
+    AWS_S3_MAX_MEMORY_SIZE = 16 * 1024 * 1024
+# حجم الجزء الواحد بما يعادل عدد التقارير، ومهلته الأقل من مهلة المهمة (25 دقيقة).
+SCHOOL_EXPORT_PART_UNITS = max(10, int(os.getenv("SCHOOL_EXPORT_PART_UNITS", "150") or "150"))
+GENERATED_EXPORT_BUILD_SECONDS = max(
+    60, int(os.getenv("GENERATED_EXPORT_BUILD_SECONDS", "1380") or "1380")
+)
+# نسخة واحدة في المرة: عامل الوسائط نفسه يولّد ملفات PDF التي ينتظرها المستخدمون.
+GENERATED_EXPORT_MAX_ACTIVE = max(1, int(os.getenv("GENERATED_EXPORT_MAX_ACTIVE", "1") or "1"))
+# عمر رابط التنزيل المباشر. يكفي لاستئناف تنزيل انقطع على اتصال بطيء.
+PRIVATE_DOWNLOAD_URL_SECONDS = max(
+    60, int(os.getenv("PRIVATE_DOWNLOAD_URL_SECONDS", "3600") or "3600")
 )
 GENERATED_EXPORT_QUEUE_STALE_SECONDS = max(
     30, int(os.getenv("GENERATED_EXPORT_QUEUE_STALE_SECONDS", "120") or "120")

@@ -11,6 +11,7 @@ from django.core.mail import send_mail
 from django.core.validators import validate_email
 from django.db.models import Count, Q
 from django.template.loader import render_to_string
+from django.urls import reverse
 from django.utils import timezone
 
 from core.observability import soft_fail
@@ -19,6 +20,7 @@ from core.task_dispatch import enqueue_named_task
 from operations.task_names import STORE_CAPACITY_SNAPSHOT_TASK
 
 from .email_branding import email_brand_context, platform_url, render_branded_email
+from .sales_policy import purchases_closed
 from .services_capacity import collect_infrastructure_capacity_report
 from .services_notifications import dispatch_notification_recipients
 from .storage import _compress_image_file
@@ -804,6 +806,7 @@ def check_subscription_expiry_task() -> dict:
     today = timezone.localdate()
     now = timezone.now()
     dedup_cutoff = now - timedelta(hours=24)
+    sales_closed = purchases_closed()
 
     subs = (
         SchoolSubscription.objects
@@ -847,7 +850,19 @@ def check_subscription_expiry_task() -> dict:
         if not manager_ids:
             continue
 
-        if days_left == 1:
+        if sales_closed:
+            if days_left == 1:
+                ending = "غدًا"
+            elif days_left == 2:
+                ending = "خلال يومين"
+            else:
+                ending = f"خلال {days_left} {'أيام' if days_left <= 10 else 'يومًا'}"
+            message = (
+                f"اشتراك مدرسة {school_name} (باقة {sub.plan.name}) ينتهي {ending}، "
+                "والتجديد غير متاح تمهيدًا لإغلاق المنصة.\n"
+                "نزّل نسخة كاملة من بيانات المدرسة واحفظها على جهازك."
+            )
+        elif days_left == 1:
             message = f"⚠️ اشتراك مدرسة {school_name} (باقة {sub.plan.name}) ينتهي غداً!\nيرجى تجديد الاشتراك لتجنب توقف الخدمة."
         elif days_left <= 3:
             message = f"⚠️ اشتراك مدرسة {school_name} (باقة {sub.plan.name}) ينتهي خلال {days_left} أيام.\nيرجى تجديد الاشتراك قريباً."
@@ -897,7 +912,12 @@ def check_subscription_expiry_task() -> dict:
                             plan_name=sub.plan.name,
                             end_date=sub.end_date.strftime("%Y-%m-%d"),
                             remaining_text=remaining_text,
-                            action_url=platform_url("/subscription/my/"),
+                            action_url=platform_url(
+                                reverse("reports:school_data_export")
+                                if sales_closed
+                                else "/subscription/my/"
+                            ),
+                            sales_closed=sales_closed,
                         )
                         plain_message = render_to_string(
                             "reports/emails/subscription_expiry.txt", expiry_context
@@ -910,15 +930,28 @@ def check_subscription_expiry_task() -> dict:
                             email_preheader=f"متبقي {remaining_text} على انتهاء باقة {sub.plan.name}.",
                             email_tone="warning",
                             action_url=expiry_context["action_url"],
-                            action_label="إدارة الاشتراك والتجديد",
+                            action_label=(
+                                "تنزيل بيانات المدرسة"
+                                if sales_closed
+                                else "إدارة الاشتراك والتجديد"
+                            ),
                             meta_items=[
                                 {"label": "المدرسة", "value": school_name},
                                 {"label": "الباقة", "value": sub.plan.name},
                                 {"label": "تاريخ الانتهاء", "value": expiry_context["end_date"]},
                                 {"label": "المدة المتبقية", "value": remaining_text},
                             ],
-                            notice_title="حافظ على استمرارية الخدمة",
-                            notice_text="أكمل التجديد قبل تاريخ الانتهاء لتفادي توقف وصول فريق المدرسة إلى المنصة.",
+                            notice_title=(
+                                "التجديد غير متاح"
+                                if sales_closed
+                                else "حافظ على استمرارية الخدمة"
+                            ),
+                            notice_text=(
+                                "أوقفت المنصة التجديد تمهيدًا لإغلاقها. نزّل نسخة كاملة من "
+                                "بيانات المدرسة واحفظها على جهازك."
+                                if sales_closed
+                                else "أكمل التجديد قبل تاريخ الانتهاء لتفادي توقف وصول فريق المدرسة إلى المنصة."
+                            ),
                         )
                         send_mail(
                             subject=email_subject,
@@ -1341,6 +1374,7 @@ def check_archive_addon_expiry_task(self) -> dict:
     NotificationRecipient = apps.get_model("reports", "NotificationRecipient")
     today = timezone.localdate()
     dedup_cutoff = timezone.now() - timedelta(hours=24)
+    sales_closed = purchases_closed()
 
     addons = (
         SchoolArchiveAddon.objects.filter(is_enabled=True, end_date__isnull=False)
@@ -1378,7 +1412,11 @@ def check_archive_addon_expiry_task(self) -> dict:
         lines = [
             f"إضافة الأرشفة السنوية لمدرسة {school_name} تنتهي خلال {days_left} يوماً "
             f"(بتاريخ {addon.end_date}).",
-            "بعد الانتهاء لن تتمكن المدرسة من إنشاء نسخة سنوية جديدة حتى التجديد.",
+            (
+                "التجديد غير متاح تمهيدًا لإغلاق المنصة؛ نزّل نسخة كاملة من بيانات المدرسة."
+                if sales_closed
+                else "بعد الانتهاء لن تتمكن المدرسة من إنشاء نسخة سنوية جديدة حتى التجديد."
+            ),
             # Say plainly what does NOT break, so nobody renews out of fear of
             # losing data or storage.
             "النسخ المحفوظة تبقى قابلة للتنزيل، ومساحة التخزين لا تتأثر إطلاقاً "
@@ -1454,6 +1492,7 @@ def check_storage_thresholds_task(self) -> dict:
     NotificationRecipient = apps.get_model("reports", "NotificationRecipient")
 
     dedup_cutoff = timezone.now() - timedelta(days=3)
+    sales_closed = purchases_closed()
 
     schools = School.objects.filter(is_active=True).select_related(
         "subscription", "subscription__plan", "archive_addon"
@@ -1526,8 +1565,11 @@ def check_storage_thresholds_task(self) -> dict:
                     f"({overview['used_label']} من {overview['limit_label']})."
                 )
 
-            lines = [headline, "", "أمامك خياران:"]
-            lines.append("• رفع حد مساحة العمل من صفحة الاشتراك.")
+            if sales_closed:
+                lines = [headline, "", "زيادة المساحة غير متاحة. يمكنك:"]
+            else:
+                lines = [headline, "", "أمامك خياران:"]
+                lines.append("• رفع حد مساحة العمل من صفحة الاشتراك.")
             if overview["reclaimable_years"]:
                 biggest = overview["reclaimable_years"][0]
                 lines.append(
@@ -1537,7 +1579,7 @@ def check_storage_thresholds_task(self) -> dict:
                 )
             else:
                 lines.append(
-                    "• أو حفظ نسخة سنوية لسنة سابقة ثم حذف ملفاتها الحية لتفريغ مساحتها."
+                    "• حفظ نسخة سنوية لسنة سابقة ثم حذف ملفاتها الحية لتفريغ مساحتها."
                 )
 
             sent = _notify(
@@ -1573,9 +1615,12 @@ def check_storage_thresholds_task(self) -> dict:
                 "",
                 "لا يؤثر ذلك على عمل المعلمين اليومي؛ الرفع والتوثيق يعملان كالمعتاد.",
                 "",
-                "أمامك خياران:",
-                "• طلب مساحة أرشفة إضافية من صفحة الاشتراك.",
-                "• أو تنزيل نسخة سنة سابقة على جهازك ثم حذفها من المنصة لتحرير مساحتها.",
+                *(
+                    ["زيادة المساحة غير متاحة. يمكنك:"]
+                    if sales_closed
+                    else ["أمامك خياران:", "• طلب مساحة أرشفة إضافية من صفحة الاشتراك."]
+                ),
+                "• تنزيل نسخة سنة سابقة على جهازك ثم حذفها من المنصة لتحرير مساحتها.",
             ]
             sent = _notify(
                 school,
@@ -1741,9 +1786,13 @@ def render_user_guide_pdf_task(self, base_url: str, cache_key: str) -> bool:
 )
 def build_generated_export_task(self, job_id: int) -> bool:
     """Run the generated-export service in the isolated media worker."""
+    from .generated_exports import dispatch_waiting_exports
     from .services_generated_exports import build_generated_export_job
 
-    return build_generated_export_job(job_id)
+    try:
+        return build_generated_export_job(job_id)
+    finally:
+        dispatch_waiting_exports()
 
 
 @shared_task(ignore_result=True, soft_time_limit=300, time_limit=600)
@@ -1775,9 +1824,11 @@ def cleanup_generated_exports_task() -> int:
 @shared_task(ignore_result=True, soft_time_limit=25 * 60, time_limit=30 * 60)
 def recover_stale_generated_exports_task() -> int:
     """Build one abandoned media export in the independently-run core worker."""
-    from .generated_exports import recover_stale_generated_exports
+    from .generated_exports import dispatch_waiting_exports, recover_stale_generated_exports
 
+    dispatch_waiting_exports()
     recovered = recover_stale_generated_exports(limit=1)
+    dispatch_waiting_exports()
     opmetrics.increment("generated_export.recovered", recovered)
     return recovered
 

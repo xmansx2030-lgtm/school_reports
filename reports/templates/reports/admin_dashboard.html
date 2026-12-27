@@ -1859,7 +1859,7 @@
           <div class="manager-subscription-alert__content">
             {% if consumption.seats.warning_level == "full" %}
               <strong>لا مقاعد متبقية لإضافة منسوبين</strong>
-              <span>الباقة تسع {{ consumption.seats.limit }} مقعداً وكلّها مشغولة — أضِف مقاعد قبل محاولة الإضافة.</span>
+              <span>الباقة تسع {{ consumption.seats.limit }} مقعداً وكلّها مشغولة — {% if SALES.purchases_closed %}زيادة المقاعد غير متاحة.{% else %}أضِف مقاعد قبل محاولة الإضافة.{% endif %}</span>
             {% else %}
               <strong>مقاعد المدرسة شارفت على الامتلاء ({{ consumption.seats.usage_percent }}%)</strong>
               <span>المتبقي {{ consumption.seats.remaining|arabic_count:"مقعد,مقعدان,مقاعد,مقعداً" }} من {{ consumption.seats.limit }}.</span>
@@ -1875,16 +1875,16 @@
           <div class="manager-subscription-alert__content">
             {% if subscription_warning == "expired" %}
               <strong>اشتراك المدرسة غير نشط</strong>
-              <span>راجع الاشتراك وجدّده لاستعادة جميع مزايا المدرسة.</span>
+              <span>{% if SALES.purchases_closed %}التجديد غير متاح. نزّل نسخة من بيانات المدرسة.{% else %}راجع الاشتراك وجدّده لاستعادة جميع مزايا المدرسة.{% endif %}</span>
             {% elif subscription_warning == "critical" %}
               <strong>متبقي {{ days_remaining }} أيام على انتهاء الاشتراك</strong>
-              <span>التجديد المبكر يحفظ استمرارية عمل الفريق.</span>
+              <span>{% if SALES.purchases_closed %}التجديد غير متاح. نزّل نسخة من بيانات المدرسة قبل انتهائه.{% else %}التجديد المبكر يحفظ استمرارية عمل الفريق.{% endif %}</span>
             {% else %}
-              <strong>موعد التجديد يقترب</strong>
+              <strong>{% if SALES.purchases_closed %}موعد انتهاء الاشتراك يقترب{% else %}موعد التجديد يقترب{% endif %}</strong>
               <span>متبقي {{ days_remaining }} يومًا على انتهاء اشتراك المدرسة.</span>
             {% endif %}
           </div>
-          <a href="{% url 'reports:my_subscription' %}">إدارة الاشتراك</a>
+          {% if SALES.purchases_closed %}<a href="{% url 'reports:school_data_export' %}">تنزيل البيانات</a>{% else %}<a href="{% url 'reports:my_subscription' %}">إدارة الاشتراك</a>{% endif %}
         </div>
       {% endif %}
 
@@ -1894,7 +1894,7 @@
           <div class="manager-subscription-alert__content">
             {% if storage_pressure.warning_level == "full" %}
               <strong>امتلأت مساحة عمل المدرسة</strong>
-              <span>توقّف رفع الصور والمرفقات. حرّر مساحة أو زِد السعة لاستئناف العمل.</span>
+              <span>توقّف رفع الصور والمرفقات. حرّر مساحة{% if not SALES.purchases_closed %} أو زِد السعة{% endif %} لاستئناف العمل.</span>
             {% elif storage_pressure.warning_level == "critical" %}
               <strong>مساحة العمل شارفت على الامتلاء ({{ storage_pressure.usage_percent }}%)</strong>
               <span>المتبقي {{ storage_pressure.remaining_label }} فقط.</span>
@@ -2353,10 +2353,10 @@
               {% if ARCHIVE_ADDON_ACTIVE or HAS_SAVED_ARCHIVE %}
                 <i class="fa-solid fa-arrow-left"></i>
               {% else %}
-                <span class="manager-lock"><i class="fa-solid fa-lock"></i> تعرّف وفعّل</span>
+                <span class="manager-lock"><i class="fa-solid fa-lock"></i> {% if SALES.purchases_closed %}غير مفعّل{% else %}تعرّف وفعّل{% endif %}</span>
               {% endif %}
             </a>
-            {% if ARCHIVE_ADDON_ACTIVE %}
+            {% if ARCHIVE_ADDON_ACTIVE or SALES.purchases_closed %}
               <a class="manager-workspace__link" href="{% url 'reports:school_data_export' %}"><span>تنزيل نسخة كاملة</span><i class="fa-solid fa-arrow-left"></i></a>
             {% else %}
               <a class="manager-workspace__link manager-workspace__link--locked" href="{% url 'reports:my_subscription' %}#archiveOrder" aria-label="تفعيل تنزيل نسخة كاملة من صفحة الاشتراك">
@@ -2390,7 +2390,7 @@
             <a class="manager-workspace__link" href="{% url 'reports:my_subscription' %}"><span>اشتراك المدرسة</span><i class="fa-solid fa-arrow-left"></i></a>
             <a class="manager-workspace__link" href="{% url 'reports:my_support_tickets' %}"><span>طلبات دعم المنصة</span><i class="fa-solid fa-arrow-left"></i></a>
             <a class="manager-workspace__link" href="{% url 'reports:support_ticket_create' %}"><span>فتح طلب دعم</span><i class="fa-solid fa-arrow-left"></i></a>
-            <a class="manager-workspace__link" href="{% url 'reports:school_addition_requests' %}"><span>إضافة مدرسة أخرى</span><i class="fa-solid fa-arrow-left"></i></a>
+            {% if not SALES.signups_closed %}<a class="manager-workspace__link" href="{% url 'reports:school_addition_requests' %}"><span>إضافة مدرسة أخرى</span><i class="fa-solid fa-arrow-left"></i></a>{% endif %}
             <a class="manager-workspace__link" href="{% url 'reports:my_profile' %}"><span>حسابي والأمان</span><i class="fa-solid fa-arrow-left"></i></a>
           </div>
         </article>
