@@ -10,10 +10,12 @@
 {% block refund_current %}aria-current="page"{% endblock %}
 
 {% block legal_content %}
+{% if not SALES.signups_closed %}
 <section class="legal-card">
   <h2>التجربة المجانية قبل الشراء</h2>
   <p>نوفر تجربة مجانية دون بطاقة ائتمانية حتى تتمكن المدرسة من فحص وظائف المنصة قبل شراء الاشتراك. لا يترتب على انتهاء التجربة أي خصم تلقائي.</p>
 </section>
+{% endif %}
 
 <section class="legal-card">
   <h2>حق الإلغاء خلال سبعة أيام</h2>
