@@ -174,7 +174,11 @@ class PasswordRecoveryUiFunctionalTests(TestCase):
         self.assertEqual(content.count('autocomplete="new-password"'), 2)
         self.assertContains(response, 'data-password-toggle="id_new_password1"')
         self.assertContains(response, 'data-password-toggle="id_new_password2"')
-        self.assertNotIn(mail.outbox[-1].body.split("/confirm/", 1)[1].split("/", 1)[0], content)
+        # معرّف المستخدم حرفان مثل «MQ»، وقد يقعان صدفةً داخل رموز CSRF وCSP
+        # العشوائية؛ فنبحث عنه قيمةً مستقلة لا جزءًا من رمز أطول.
+        uid, token = self._reset_path_from_email().strip("/").split("/")[-2:]
+        self.assertNotRegex(content, rf"(?<![\w-]){re.escape(uid)}(?![\w-])")
+        self.assertNotIn(token, content)
 
     def test_password_validation_and_confirmation_errors_remain_server_side(self):
         set_password_path = self._set_password_path()
