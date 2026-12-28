@@ -153,6 +153,25 @@ class SignupStopTests(SalesStopBase):
         self.assertNotContains(response, reverse("personal:register"))
         self.assertIn("no-store", response["Cache-Control"])
 
+    def test_policy_pages_drop_the_free_trial_but_keep_subscriber_rights(self):
+        self.client.logout()
+        kept = {
+            "reports:refund_policy": "حق الإلغاء خلال سبعة أيام",
+            "reports:service_delivery_policy": "<p>يُسلّم الاشتراك المدفوع بتفعيل الباقة",
+        }
+
+        for switches in ({}, {"signups": True}, {"purchases": True}):
+            set_sales(**switches)
+            for name, text in kept.items():
+                with self.subTest(name=name, switches=switches):
+                    response = self.client.get(reverse(name))
+                    if switches:
+                        self.assertNotContains(response, "التجربة المجانية")
+                        self.assertNotContains(response, "تجربة مجانية")
+                        self.assertContains(response, text)
+                    else:
+                        self.assertContains(response, "التجربة المجانية")
+
     def test_manager_cannot_add_a_trial_school(self):
         url = reverse("reports:school_addition_requests")
         schools = School.objects.count()
